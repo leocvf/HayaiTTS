@@ -60,8 +60,8 @@ class SettingsViewModel(
         val inferenceProvider: InferenceProvider = InferenceProvider.CPU,
         val npuSummary: String = "",
         val qnnLibsPresent: Boolean = false,
-        val synthesisThreads: Int = 4,
-        val maxNumSentences: Int = 2,
+        val synthesisThreads: Int = 6,
+        val maxNumSentences: Int = 1,
     ) {
         /** Locales covered by the union of installed voices. */
         val installedLocales: List<String>

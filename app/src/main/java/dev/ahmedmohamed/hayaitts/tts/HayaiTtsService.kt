@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.koin.core.context.GlobalContext
 import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
 
 /**
  * System-wide TTS engine. Iterates every voice the user has installed
@@ -214,7 +216,9 @@ class HayaiTtsService : TextToSpeechService() {
             ?: voice.speakers.firstOrNull()?.id
             ?: 0
 
-        val sampleRate = try {
+        // Prefer catalog sample rate so callback.start is not blocked on a
+        // redundant engine probe; the synth path warms the OfflineTts anyway.
+        val sampleRate = voice.sampleRateHz.takeIf { it > 0 } ?: try {
             runtime.sampleRateOf(voice.voiceId, languageHint = requestLanguageHint)
         } catch (t: Throwable) {
             TtsLog.e("Could not load voice ${voice.voiceId}", t)
@@ -230,76 +234,98 @@ class HayaiTtsService : TextToSpeechService() {
             return
         }
 
-        var firstChunkAt = -1L
-        var chunkCount = 0
+        val units = SpeakUnitSplitter.split(text)
+        TtsLog.i("pipeline units=${units.size} chars=${text.length}")
 
-        // Stream for all families (Piper, Kokoro, …). Fall back to one-shot
-        // synthesis if a model/JNI path rejects generateWithCallback.
-        val streamed = try {
-            runtime.synthesizeStreaming(
+        try {
+            synthesizePipelined(
+                runtime = runtime,
+                units = units,
                 voiceId = voice.voiceId,
-                text = text,
+                sid = sid,
+                speed = speed,
+                tuning = tuning,
+                languageHint = requestLanguageHint,
+                callback = callback,
+                startedAt = startedAt,
+            )
+        } catch (t: Throwable) {
+            TtsLog.e("sherpa-onnx synthesis failed", t)
+            log.e(t) { "sherpa-onnx synthesis failed" }
+            callback.error()
+            return
+        }
+
+        TtsLog.i(
+            "onSynthesizeText done voice=${voice.voiceId} units=${units.size} " +
+                "elapsedMs=${android.os.SystemClock.elapsedRealtime() - startedAt}",
+        )
+        callback.done()
+    }
+
+    /**
+     * Synthesize speak-unit N+1 on a background thread while unit N's PCM is
+     * still being drained through [streamPcmChunk]. That hides most of the
+     * inter-sentence / inter-paragraph gap readers hear with cori-high.
+     */
+    private fun synthesizePipelined(
+        runtime: SherpaTtsRuntime,
+        units: List<String>,
+        voiceId: String,
+        sid: Int,
+        speed: Float,
+        tuning: VoiceTuning,
+        languageHint: String?,
+        callback: SynthesisCallback,
+        startedAt: Long,
+    ) {
+        fun synthUnit(unit: String): FloatArray =
+            runtime.synthesize(
+                voiceId = voiceId,
+                text = unit,
                 sid = sid,
                 speed = speed,
                 pitch = tuning.pitch,
                 lengthScale = tuning.lengthScale,
                 noiseScale = tuning.noiseScale,
                 noiseScaleW = tuning.noiseScaleW,
-                languageHint = requestLanguageHint,
-            ) { chunk ->
-                if (stopRequested) return@synthesizeStreaming 0
-                if (firstChunkAt < 0) {
-                    firstChunkAt = android.os.SystemClock.elapsedRealtime()
-                    TtsLog.i(
-                        "firstAudio voice=${voice.voiceId} ttfaMs=${firstChunkAt - startedAt} " +
-                            "chunkSamples=${chunk.size}",
-                    )
-                }
-                chunkCount++
-                if (!streamPcmChunk(callback, chunk)) return@synthesizeStreaming 0
-                1
-            }
-            true
-        } catch (t: Throwable) {
-            TtsLog.w("Streaming failed for ${voice.voiceId}; falling back to buffered", t)
-            log.w(t) { "Streaming failed for ${voice.voiceId}; falling back to buffered synth" }
-            false
+                languageHint = languageHint,
+            ).samples
+
+        var firstAudioLogged = false
+        var pending: Future<FloatArray>? = null
+        if (units.size > 1) {
+            pending = PIPELINE_EXECUTOR.submit<FloatArray> { synthUnit(units[1]) }
         }
 
-        if (!streamed && !stopRequested) {
-            try {
-                val output = runtime.synthesize(
-                    voiceId = voice.voiceId,
-                    text = text,
-                    sid = sid,
-                    speed = speed,
-                    pitch = tuning.pitch,
-                    lengthScale = tuning.lengthScale,
-                    noiseScale = tuning.noiseScale,
-                    noiseScaleW = tuning.noiseScaleW,
-                    languageHint = requestLanguageHint,
+        var samples = synthUnit(units[0])
+        for (index in units.indices) {
+            if (stopRequested) {
+                pending?.cancel(true)
+                break
+            }
+            if (index > 0) {
+                samples = pending?.get() ?: synthUnit(units[index])
+                pending = if (index + 1 < units.size) {
+                    val next = units[index + 1]
+                    PIPELINE_EXECUTOR.submit<FloatArray> { synthUnit(next) }
+                } else {
+                    null
+                }
+            }
+            if (!firstAudioLogged) {
+                firstAudioLogged = true
+                TtsLog.i(
+                    "firstAudio voice=$voiceId ttfaMs=" +
+                        "${android.os.SystemClock.elapsedRealtime() - startedAt} " +
+                        "unitSamples=${samples.size} units=${units.size}",
                 )
-                if (firstChunkAt < 0) {
-                    firstChunkAt = android.os.SystemClock.elapsedRealtime()
-                    TtsLog.i(
-                        "firstAudio(buffered) voice=${voice.voiceId} " +
-                            "ttfaMs=${firstChunkAt - startedAt} samples=${output.samples.size}",
-                    )
-                }
-                if (!stopRequested) streamPcmChunk(callback, output.samples)
-            } catch (t: Throwable) {
-                TtsLog.e("sherpa-onnx synthesis failed", t)
-                log.e(t) { "sherpa-onnx synthesis failed" }
-                callback.error()
-                return
+            }
+            if (!streamPcmChunk(callback, samples)) {
+                pending?.cancel(true)
+                break
             }
         }
-
-        TtsLog.i(
-            "onSynthesizeText done voice=${voice.voiceId} streamed=$streamed " +
-                "chunks=$chunkCount elapsedMs=${android.os.SystemClock.elapsedRealtime() - startedAt}",
-        )
-        callback.done()
     }
 
     private fun runtimeOrNull(): SherpaTtsRuntime? = runCatching {
@@ -384,5 +410,10 @@ class HayaiTtsService : TextToSpeechService() {
     private companion object {
         const val BYTES_PER_SAMPLE = 2
         const val MAX_TEXT_LENGTH = 2000
+
+        /** One background worker to prefetch the next speak unit. */
+        private val PIPELINE_EXECUTOR = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "HayaiTtsPipeline").apply { isDaemon = true }
+        }
     }
 }

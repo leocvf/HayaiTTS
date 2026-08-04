@@ -79,15 +79,15 @@ class SettingsRepositoryImpl(
         setInferenceProvider(if (value) InferenceProvider.NNAPI else InferenceProvider.CPU)
     }
 
-    // Default 4 threads — Piper on flagship SoCs was leaving perf on the table
-    // at the old default of 2; still safe on mid-range.
-    override val synthesisThreads: Flow<Int> = store.data.map { it[KEY_SYNTHESIS_THREADS] ?: 4 }
+    // Default 6 — cori-high / reader workloads on flagship SoCs.
+    override val synthesisThreads: Flow<Int> = store.data.map { it[KEY_SYNTHESIS_THREADS] ?: 6 }
 
     override suspend fun setSynthesisThreads(value: Int) {
         store.edit { it[KEY_SYNTHESIS_THREADS] = value }
     }
 
-    override val maxNumSentences: Flow<Int> = store.data.map { it[KEY_MAX_NUM_SENTENCES] ?: 2 }
+    // 1 = callback/process one sentence at a time (lower time-to-first-audio).
+    override val maxNumSentences: Flow<Int> = store.data.map { it[KEY_MAX_NUM_SENTENCES] ?: 1 }
 
     override suspend fun setMaxNumSentences(value: Int) {
         store.edit { it[KEY_MAX_NUM_SENTENCES] = value }
