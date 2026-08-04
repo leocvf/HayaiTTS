@@ -40,12 +40,13 @@ class HayaiTtsService : TextToSpeechService() {
         TtsLog.i("HayaiTtsService.onCreate")
         // Warm the default installed voice off the binder thread so the first
         // reader paragraph does not pay OfflineTts construction (~1–2s).
-        PIPELINE_EXECUTOR.execute {
-            val runtime = runtimeOrNull() ?: return@execute
-            val voice = runtime.listAvailableVoices().firstOrNull() ?: return@execute
+        // Dedicated thread — must not share PIPELINE_EXECUTOR with prefetch.
+        Thread({
+            val runtime = runtimeOrNull() ?: return@Thread
+            val voice = runtime.listAvailableVoices().firstOrNull() ?: return@Thread
             runtime.warm(voice.voiceId, languageHint = voice.languages.firstOrNull())
             TtsLog.i("warmed voice=${voice.voiceId}")
-        }
+        }, "HayaiTtsWarm").apply { isDaemon = true }.start()
     }
 
     override fun onIsLanguageAvailable(lang: String?, country: String?, variant: String?): Int {
@@ -119,9 +120,9 @@ class HayaiTtsService : TextToSpeechService() {
     override fun onLoadVoice(name: String?): Int {
         val voice = resolveVoiceName(name) ?: return TextToSpeech.ERROR
         lastSelectedVoiceId = name!!
-        PIPELINE_EXECUTOR.execute {
+        Thread({
             runtimeOrNull()?.warm(voice.voiceId, languageHint = voice.languages.firstOrNull())
-        }
+        }, "HayaiTtsWarm").apply { isDaemon = true }.start()
         return TextToSpeech.SUCCESS
     }
 
