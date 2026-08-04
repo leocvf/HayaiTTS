@@ -97,8 +97,11 @@ class VoiceRepositoryImpl(
         speakers = runCatching {
             catalogJson.decodeFromString(speakerListSerializer, speakersJson)
         }.getOrElse {
-            log.w(it) { "Bad speakersJson for $voiceId; using empty list" }
+            log.w(it) { "Bad speakersJson for $voiceId; synthesizing default speaker" }
             emptyList()
+        }.ifEmpty {
+            // Empty speakers break sid selection and some UI paths; keep TTS usable.
+            listOf(Speaker(id = 0, name = "default", gender = "unknown"))
         },
         sampleRateHz = sampleRateHz,
         installedPath = installedPath,

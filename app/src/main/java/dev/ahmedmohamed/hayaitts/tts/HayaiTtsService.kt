@@ -33,15 +33,25 @@ class HayaiTtsService : TextToSpeechService() {
     @Volatile private var stopRequested: Boolean = false
     @Volatile private var lastSelectedVoiceId: String = ""
 
+    override fun onCreate() {
+        super.onCreate()
+        TtsLog.i("HayaiTtsService.onCreate")
+    }
+
     override fun onIsLanguageAvailable(lang: String?, country: String?, variant: String?): Int {
         val voices = runtimeOrNull()?.listAvailableVoices().orEmpty()
-        val requested = buildBcp47(lang, country, variant)
-        return when {
+        val requested = TtsLocale.buildBcp47(lang, country, variant)
+        val result = when {
             requested.isEmpty() -> TextToSpeech.LANG_NOT_SUPPORTED
             voices.any { it.matchesLocale(requested) } -> TextToSpeech.LANG_AVAILABLE
             voices.any { it.matchesLanguage(lang) } -> TextToSpeech.LANG_AVAILABLE
             else -> TextToSpeech.LANG_NOT_SUPPORTED
         }
+        TtsLog.d(
+            "onIsLanguageAvailable lang=$lang country=$country -> $requested " +
+                "voices=${voices.size} result=$result",
+        )
+        return result
     }
 
     override fun onLoadLanguage(lang: String?, country: String?, variant: String?): Int =
@@ -123,22 +133,29 @@ class HayaiTtsService : TextToSpeechService() {
 
     override fun onSynthesizeText(request: SynthesisRequest, callback: SynthesisCallback) {
         stopRequested = false
+        val startedAt = android.os.SystemClock.elapsedRealtime()
 
         val rawText = request.charSequenceText?.toString().orEmpty()
         val text = if (rawText.length > MAX_TEXT_LENGTH) {
             rawText.substring(0, MAX_TEXT_LENGTH)
         } else rawText
 
+        TtsLog.i(
+            "onSynthesizeText chars=${text.length} lang=${request.language}/" +
+                "${request.country} voice=${request.voiceName} rate=${request.speechRate}",
+        )
+
         val runtime = try {
             SherpaTtsRuntime.get(applicationContext)
         } catch (t: Throwable) {
+            TtsLog.e("Failed to initialise SherpaTtsRuntime", t)
             log.e(t) { "Failed to initialise SherpaTtsRuntime" }
             callback.error()
             return
         }
 
         val requestVoiceName = request.voiceName ?: lastSelectedVoiceId
-        val requestLanguageHint = buildBcp47(
+        val requestLanguageHint = TtsLocale.buildBcp47(
             request.language,
             request.country,
             request.variant,
@@ -152,6 +169,7 @@ class HayaiTtsService : TextToSpeechService() {
             ?: candidates.firstOrNull { it.bundled }
             ?: candidates.firstOrNull()
             ?: run {
+                TtsLog.e("No voices available (candidates=0)")
                 log.e { "No voices available" }
                 callback.error()
                 return
@@ -186,6 +204,7 @@ class HayaiTtsService : TextToSpeechService() {
         val sampleRate = try {
             runtime.sampleRateOf(voice.voiceId, languageHint = requestLanguageHint)
         } catch (t: Throwable) {
+            TtsLog.e("Could not load voice ${voice.voiceId}", t)
             log.e(t) { "Could not load voice ${voice.voiceId}" }
             callback.error()
             return
@@ -194,8 +213,12 @@ class HayaiTtsService : TextToSpeechService() {
         if (callback.start(sampleRate, AudioFormat.ENCODING_PCM_16BIT, /* channelCount = */ 1)
             != TextToSpeech.SUCCESS
         ) {
+            TtsLog.e("callback.start rejected sampleRate=$sampleRate")
             return
         }
+
+        var firstChunkAt = -1L
+        var chunkCount = 0
 
         // Stream for all families (Piper, Kokoro, …). Fall back to one-shot
         // synthesis if a model/JNI path rejects generateWithCallback.
@@ -212,11 +235,20 @@ class HayaiTtsService : TextToSpeechService() {
                 languageHint = requestLanguageHint,
             ) { chunk ->
                 if (stopRequested) return@synthesizeStreaming 0
+                if (firstChunkAt < 0) {
+                    firstChunkAt = android.os.SystemClock.elapsedRealtime()
+                    TtsLog.i(
+                        "firstAudio voice=${voice.voiceId} ttfaMs=${firstChunkAt - startedAt} " +
+                            "chunkSamples=${chunk.size}",
+                    )
+                }
+                chunkCount++
                 if (!streamPcmChunk(callback, chunk)) return@synthesizeStreaming 0
                 1
             }
             true
         } catch (t: Throwable) {
+            TtsLog.w("Streaming failed for ${voice.voiceId}; falling back to buffered", t)
             log.w(t) { "Streaming failed for ${voice.voiceId}; falling back to buffered synth" }
             false
         }
@@ -234,14 +266,26 @@ class HayaiTtsService : TextToSpeechService() {
                     noiseScaleW = tuning.noiseScaleW,
                     languageHint = requestLanguageHint,
                 )
+                if (firstChunkAt < 0) {
+                    firstChunkAt = android.os.SystemClock.elapsedRealtime()
+                    TtsLog.i(
+                        "firstAudio(buffered) voice=${voice.voiceId} " +
+                            "ttfaMs=${firstChunkAt - startedAt} samples=${output.samples.size}",
+                    )
+                }
                 if (!stopRequested) streamPcmChunk(callback, output.samples)
             } catch (t: Throwable) {
+                TtsLog.e("sherpa-onnx synthesis failed", t)
                 log.e(t) { "sherpa-onnx synthesis failed" }
                 callback.error()
                 return
             }
         }
 
+        TtsLog.i(
+            "onSynthesizeText done voice=${voice.voiceId} streamed=$streamed " +
+                "chunks=$chunkCount elapsedMs=${android.os.SystemClock.elapsedRealtime() - startedAt}",
+        )
         callback.done()
     }
 
@@ -261,45 +305,31 @@ class HayaiTtsService : TextToSpeechService() {
         )
     }
 
-    private fun InstalledVoice.matchesLocale(bcp47: String): Boolean = languages.any {
-        it.equals(bcp47, ignoreCase = true)
+    private fun InstalledVoice.matchesLocale(bcp47: String): Boolean {
+        val requested = parseLocale(bcp47)
+        val reqLang = TtsLocale.normalizeLanguage(requested.language.ifEmpty { bcp47 })
+        val reqRegion = TtsLocale.normalizeRegion(requested.country)
+        return languages.any { tag ->
+            if (tag.equals(bcp47, ignoreCase = true)) return@any true
+            val installed = parseLocale(tag)
+            val instLang = TtsLocale.normalizeLanguage(installed.language)
+            if (!instLang.equals(reqLang, ignoreCase = true)) return@any false
+            // Language-only request (eng / en) matches any regional variant.
+            reqRegion.isEmpty() ||
+                TtsLocale.normalizeRegion(installed.country)
+                    .equals(reqRegion, ignoreCase = true)
+        }
     }
 
     private fun InstalledVoice.matchesLanguage(lang: String?): Boolean {
         if (lang.isNullOrEmpty()) return false
-        val target = parseLocale(lang).language
+        val target = TtsLocale.normalizeLanguage(lang)
         if (target.isEmpty()) return false
-        return languages.any { parseLocale(it).language.equals(target, ignoreCase = true) }
-    }
-
-    /**
-     * Best-effort BCP-47 builder for the (lang, country, variant) triple the
-     * framework hands us. The framework uses ISO-639 alpha-3 for lang and
-     * ISO-3166 alpha-3 for country; we convert via [Locale] so the comparison
-     * with the catalog's BCP-47 tags (alpha-2) works.
-     */
-    private fun buildBcp47(lang: String?, country: String?, variant: String?): String {
-        if (lang.isNullOrEmpty()) return ""
-        // Locale(String) does not accept ISO-639 alpha-3 reliably; build via Builder.
-        val locale = runCatching {
-            val builder = Locale.Builder()
-            // Try alpha-2 first; if the input is alpha-3, Locale.forLanguageTag handles it.
-            val candidate = Locale.forLanguageTag(lang)
-            if (candidate.language.isEmpty()) {
-                builder.setLanguage(lang.lowercase()).build()
-            } else {
-                candidate
-            }
-        }.getOrNull() ?: return ""
-        val final = if (!country.isNullOrEmpty()) {
-            runCatching {
-                Locale.Builder()
-                    .setLanguage(locale.language)
-                    .setRegion(country)
-                    .build()
-            }.getOrDefault(locale)
-        } else locale
-        return final.toLanguageTag()
+        return languages.any {
+            parseLocale(it).language.equals(target, ignoreCase = true) ||
+                TtsLocale.normalizeLanguage(parseLocale(it).language)
+                    .equals(target, ignoreCase = true)
+        }
     }
 
     /**

@@ -115,6 +115,29 @@
                 android:resource="@xml/tts_engine" />
         </service>
 
+        <!-- Settings TTS UI requires this; without it the engine never finishes setup. -->
+        <activity
+            android:name=".tts.CheckVoiceDataActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay"
+            android:excludeFromRecents="true"
+            android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.speech.tts.engine.CHECK_TTS_DATA" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <activity-alias
+            android:name=".InstallTtsData"
+            android:targetActivity=".ui.MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.speech.tts.engine.INSTALL_TTS_DATA" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
         <!-- WorkManager's SystemForegroundService is what hosts the voice
              download progress notification. Lint requires us to declare the
              dataSync foreground type here so API 34+ schedulers know what

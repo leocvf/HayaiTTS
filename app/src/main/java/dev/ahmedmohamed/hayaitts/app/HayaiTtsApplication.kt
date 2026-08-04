@@ -1,6 +1,10 @@
 package dev.ahmedmohamed.hayaitts.app
 
 import android.app.Application
+import android.util.Log
+import co.touchlab.kermit.Logger
+import co.touchlab.kermit.Severity
+import co.touchlab.kermit.platformLogWriter
 import dev.ahmedmohamed.hayaitts.app.crash.CrashHandler
 import dev.ahmedmohamed.hayaitts.app.di.appModule
 import dev.ahmedmohamed.hayaitts.data.download.DownloadNotifications
@@ -12,6 +16,10 @@ import org.koin.core.context.startKoin
 class HayaiTtsApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        // Route Kermit to logcat so `adb logcat -s HayaiTTS` works from Termux.
+        Logger.setLogWriters(platformLogWriter())
+        Logger.setMinSeverity(Severity.Verbose)
+        Log.i("HayaiTTS", "Application.onCreate pid=${android.os.Process.myPid()}")
         // Install the uncaught-exception handler before anything else so
         // crashes during Koin startup, channel registration or worker
         // scheduling are caught and surfaced to the user instead of the

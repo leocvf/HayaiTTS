@@ -11,7 +11,8 @@ import kotlinx.serialization.Serializable
 data class Speaker(
     val id: Int,
     val name: String,
-    val gender: String,
+    /** Defaults so legacy installed rows without gender still deserialize. */
+    val gender: String = "unknown",
     /**
      * Provenance of the [gender] value. Catalog entries scraped from upstream
      * model cards declare one of:
