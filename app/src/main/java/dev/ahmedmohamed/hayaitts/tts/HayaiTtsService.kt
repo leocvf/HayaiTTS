@@ -293,6 +293,8 @@ class HayaiTtsService : TextToSpeechService() {
             ).samples
 
         var firstAudioLogged = false
+        // Prefetch unit N+1 while unit N plays. OfflineTts is not safe for
+        // concurrent generate() on one instance, so keep a single worker.
         var pending: Future<FloatArray>? = null
         if (units.size > 1) {
             pending = PIPELINE_EXECUTOR.submit<FloatArray> { synthUnit(units[1]) }
@@ -305,7 +307,11 @@ class HayaiTtsService : TextToSpeechService() {
                 break
             }
             if (index > 0) {
-                samples = pending?.get() ?: synthUnit(units[index])
+                samples = try {
+                    pending?.get()
+                } catch (_: Throwable) {
+                    null
+                } ?: synthUnit(units[index])
                 pending = if (index + 1 < units.size) {
                     val next = units[index + 1]
                     PIPELINE_EXECUTOR.submit<FloatArray> { synthUnit(next) }
@@ -318,7 +324,8 @@ class HayaiTtsService : TextToSpeechService() {
                 TtsLog.i(
                     "firstAudio voice=$voiceId ttfaMs=" +
                         "${android.os.SystemClock.elapsedRealtime() - startedAt} " +
-                        "unitSamples=${samples.size} units=${units.size}",
+                        "unitSamples=${samples.size} units=${units.size} " +
+                        "unitChars=${units[index].length}",
                 )
             }
             if (!streamPcmChunk(callback, samples)) {
