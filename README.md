@@ -38,8 +38,8 @@ read-aloud) speaks with whichever voice you install.
   voice" in the Voice Detail overflow menu whenever the installed voice's
   family supports reference-audio cloning.
 - **Streaming runtime** — `SherpaTtsRuntime.synthesizeStreaming` invokes
-  `OfflineTts.generateWithCallback`, exposing FloatArray chunks as the
-  JNI layer produces them; the TTS service still buffers for now.
+  `OfflineTts.generateWithCallback`; `HayaiTtsService` streams PCM chunks to
+  the Android TTS framework as they arrive (low time-to-first-audio).
 - **System TTS engine**, `MANAGE_VOICES` activity-alias for system settings
   cog, foreground-service downloader, in-app update channel with auto-poll.
 

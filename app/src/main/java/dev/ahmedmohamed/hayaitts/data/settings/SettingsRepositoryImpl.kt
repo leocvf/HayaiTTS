@@ -79,7 +79,9 @@ class SettingsRepositoryImpl(
         setInferenceProvider(if (value) InferenceProvider.NNAPI else InferenceProvider.CPU)
     }
 
-    override val synthesisThreads: Flow<Int> = store.data.map { it[KEY_SYNTHESIS_THREADS] ?: 2 }
+    // Default 4 threads — Piper on flagship SoCs was leaving perf on the table
+    // at the old default of 2; still safe on mid-range.
+    override val synthesisThreads: Flow<Int> = store.data.map { it[KEY_SYNTHESIS_THREADS] ?: 4 }
 
     override suspend fun setSynthesisThreads(value: Int) {
         store.edit { it[KEY_SYNTHESIS_THREADS] = value }

@@ -197,8 +197,11 @@ class HayaiTtsService : TextToSpeechService() {
             return
         }
 
-        val output = try {
-            runtime.synthesize(
+        // Stream chunks as sherpa produces them so time-to-first-audio is a
+        // fraction of full-utterance synthesis. Waiting for the whole FloatArray
+        // (previous behavior) made even fast Piper voices feel sluggish.
+        try {
+            runtime.synthesizeStreaming(
                 voiceId = voice.voiceId,
                 text = text,
                 sid = sid,
@@ -208,19 +211,17 @@ class HayaiTtsService : TextToSpeechService() {
                 noiseScale = tuning.noiseScale,
                 noiseScaleW = tuning.noiseScaleW,
                 languageHint = requestLanguageHint,
-            )
+            ) { chunk ->
+                if (stopRequested) return@synthesizeStreaming 0
+                if (!streamPcmChunk(callback, chunk)) return@synthesizeStreaming 0
+                1
+            }
         } catch (t: Throwable) {
-            log.e(t) { "sherpa-onnx synthesis failed" }
+            log.e(t) { "sherpa-onnx streaming synthesis failed" }
             callback.error()
             return
         }
 
-        if (stopRequested) {
-            callback.done()
-            return
-        }
-
-        streamPcm(callback, output.samples)
         callback.done()
     }
 
@@ -285,8 +286,11 @@ class HayaiTtsService : TextToSpeechService() {
      * Convert sherpa-onnx's float samples (-1..1) to little-endian 16-bit PCM
      * and stream them through [SynthesisCallback.audioAvailable] in chunks no
      * larger than [SynthesisCallback.maxBufferSize].
+     *
+     * @return false if the framework rejected a buffer (caller should stop).
      */
-    private fun streamPcm(callback: SynthesisCallback, samples: FloatArray) {
+    private fun streamPcmChunk(callback: SynthesisCallback, samples: FloatArray): Boolean {
+        if (samples.isEmpty()) return true
         val maxBufferBytes = callback.maxBufferSize.coerceAtLeast(BYTES_PER_SAMPLE * 64)
         val chunkBytes = (maxBufferBytes and 0x7FFFFFFE)
         val samplesPerChunk = chunkBytes / BYTES_PER_SAMPLE
@@ -308,9 +312,10 @@ class HayaiTtsService : TextToSpeechService() {
                 buffer[writeIdx + 1] = ((clamped shr 8) and 0xFF).toByte()
                 writeIdx += 2
             }
-            if (callback.audioAvailable(buffer, 0, writeIdx) != TextToSpeech.SUCCESS) return
+            if (callback.audioAvailable(buffer, 0, writeIdx) != TextToSpeech.SUCCESS) return false
             sampleCursor += take
         }
+        return true
     }
 
     private companion object {

@@ -303,7 +303,7 @@ class SherpaTtsRuntime private constructor(
         val preference = runCatching {
             runBlocking { settings?.inferenceProvider?.first() }
         }.getOrNull() ?: InferenceProvider.AUTO
-        val numThreads = runCatching { runBlocking { settings?.synthesisThreads?.first() } }.getOrNull() ?: 2
+        val numThreads = runCatching { runBlocking { settings?.synthesisThreads?.first() } }.getOrNull() ?: 4
         val maxNumSentences = runCatching { runBlocking { settings?.maxNumSentences?.first() } }.getOrNull() ?: 2
         val voice = installedVoiceOf(voiceId)
             ?: error("Voice $voiceId is not installed; reinstall the bundle.")
