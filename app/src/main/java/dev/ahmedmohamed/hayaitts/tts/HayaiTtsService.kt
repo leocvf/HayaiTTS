@@ -38,6 +38,14 @@ class HayaiTtsService : TextToSpeechService() {
     override fun onCreate() {
         super.onCreate()
         TtsLog.i("HayaiTtsService.onCreate")
+        // Warm the default installed voice off the binder thread so the first
+        // reader paragraph does not pay OfflineTts construction (~1–2s).
+        PIPELINE_EXECUTOR.execute {
+            val runtime = runtimeOrNull() ?: return@execute
+            val voice = runtime.listAvailableVoices().firstOrNull() ?: return@execute
+            runtime.warm(voice.voiceId, languageHint = voice.languages.firstOrNull())
+            TtsLog.i("warmed voice=${voice.voiceId}")
+        }
     }
 
     override fun onIsLanguageAvailable(lang: String?, country: String?, variant: String?): Int {
@@ -109,8 +117,11 @@ class HayaiTtsService : TextToSpeechService() {
         if (resolveVoiceName(name) != null) TextToSpeech.SUCCESS else TextToSpeech.ERROR
 
     override fun onLoadVoice(name: String?): Int {
-        if (resolveVoiceName(name) == null) return TextToSpeech.ERROR
+        val voice = resolveVoiceName(name) ?: return TextToSpeech.ERROR
         lastSelectedVoiceId = name!!
+        PIPELINE_EXECUTOR.execute {
+            runtimeOrNull()?.warm(voice.voiceId, languageHint = voice.languages.firstOrNull())
+        }
         return TextToSpeech.SUCCESS
     }
 
@@ -266,7 +277,8 @@ class HayaiTtsService : TextToSpeechService() {
     /**
      * Synthesize speak-unit N+1 on a background thread while unit N's PCM is
      * still being drained through [streamPcmChunk]. That hides most of the
-     * inter-sentence / inter-paragraph gap readers hear with cori-high.
+     * inter-clause gap readers hear with cori-high (Piper returns audio only
+     * after each unit finishes).
      */
     private fun synthesizePipelined(
         runtime: SherpaTtsRuntime,
@@ -279,8 +291,9 @@ class HayaiTtsService : TextToSpeechService() {
         callback: SynthesisCallback,
         startedAt: Long,
     ) {
-        fun synthUnit(unit: String): FloatArray =
-            runtime.synthesize(
+        fun synthUnit(unit: String): FloatArray {
+            val t0 = android.os.SystemClock.elapsedRealtime()
+            val samples = runtime.synthesize(
                 voiceId = voiceId,
                 text = unit,
                 sid = sid,
@@ -291,6 +304,12 @@ class HayaiTtsService : TextToSpeechService() {
                 noiseScaleW = tuning.noiseScaleW,
                 languageHint = languageHint,
             ).samples
+            TtsLog.d(
+                "synthUnit chars=${unit.length} samples=${samples.size} " +
+                    "genMs=${android.os.SystemClock.elapsedRealtime() - t0}",
+            )
+            return samples
+        }
 
         var firstAudioLogged = false
         // Prefetch unit N+1 while unit N plays. OfflineTts is not safe for

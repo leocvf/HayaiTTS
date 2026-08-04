@@ -59,6 +59,12 @@ class SherpaTtsRuntime private constructor(
 
     private val loaded = LinkedHashMap<EngineKey, OfflineTts>(MAX_LOADED_VOICES, 0.75f, true)
 
+    /** Cached DataStore reads — engine() is on the synth hot path. */
+    @Volatile private var cachedProvider: InferenceProvider? = null
+    @Volatile private var cachedThreads: Int? = null
+    @Volatile private var cachedMaxSentences: Int? = null
+    @Volatile private var settingsCachedAtMs: Long = 0L
+
     data class SynthesisOutput(val sampleRate: Int, val samples: FloatArray)
 
     fun sampleRateOf(voiceId: String, languageHint: String? = null): Int =
@@ -328,12 +334,7 @@ class SherpaTtsRuntime private constructor(
         text: String? = null,
         languageHint: String? = null,
     ): OfflineTts = synchronized(this) {
-        val settings = runCatching { GlobalContext.get().get<SettingsRepository>() }.getOrNull()
-        val preference = runCatching {
-            runBlocking { settings?.inferenceProvider?.first() }
-        }.getOrNull() ?: InferenceProvider.CPU
-        val numThreads = runCatching { runBlocking { settings?.synthesisThreads?.first() } }.getOrNull() ?: 6
-        val maxNumSentences = runCatching { runBlocking { settings?.maxNumSentences?.first() } }.getOrNull() ?: 1
+        val (preference, numThreads, maxNumSentences) = inferenceSettings()
         val voice = installedVoiceOf(voiceId)
             ?: error("Voice $voiceId is not installed; reinstall the bundle.")
         val family = runtimeFamily(voice)
@@ -387,6 +388,47 @@ class SherpaTtsRuntime private constructor(
         loaded[key] = tts
         evictIfNeeded(voiceId)
         tts
+    }
+
+    private data class InferenceSettings(
+        val provider: InferenceProvider,
+        val numThreads: Int,
+        val maxNumSentences: Int,
+    )
+
+    private fun inferenceSettings(): InferenceSettings {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val provider = cachedProvider
+        val threads = cachedThreads
+        val maxSent = cachedMaxSentences
+        if (provider != null && threads != null && maxSent != null &&
+            now - settingsCachedAtMs < SETTINGS_CACHE_TTL_MS
+        ) {
+            return InferenceSettings(provider, threads, maxSent)
+        }
+        val settings = runCatching { GlobalContext.get().get<SettingsRepository>() }.getOrNull()
+        val preference = runCatching {
+            runBlocking { settings?.inferenceProvider?.first() }
+        }.getOrNull() ?: InferenceProvider.CPU
+        val numThreads = runCatching {
+            runBlocking { settings?.synthesisThreads?.first() }
+        }.getOrNull() ?: 6
+        val maxNumSentences = runCatching {
+            runBlocking { settings?.maxNumSentences?.first() }
+        }.getOrNull() ?: 1
+        cachedProvider = preference
+        cachedThreads = numThreads
+        cachedMaxSentences = maxNumSentences
+        settingsCachedAtMs = now
+        return InferenceSettings(preference, numThreads, maxNumSentences)
+    }
+
+    /** Load (or touch) the OfflineTts for [voiceId] so the next speak is warm. */
+    fun warm(voiceId: String, languageHint: String? = null) {
+        runCatching {
+            engine(voiceId, lengthScale = 1f, languageHint = languageHint)
+            log.i { "warmed engine for $voiceId" }
+        }.onFailure { log.w(it) { "warm failed for $voiceId" } }
     }
 
     /**
@@ -816,6 +858,7 @@ class SherpaTtsRuntime private constructor(
         private const val ESPEAK_DIR = "espeak-ng-data"
         private const val DICT_DIR = "dict"
         private const val MAX_LOADED_VOICES = 2
+        private const val SETTINGS_CACHE_TTL_MS = 30_000L
 
         /**
          * Hard cap on distinct lengthScale buckets per voiceId. 2 = "the user's

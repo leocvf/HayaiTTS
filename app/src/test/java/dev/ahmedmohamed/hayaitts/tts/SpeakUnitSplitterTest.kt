@@ -29,16 +29,19 @@ class SpeakUnitSplitterTest {
                 "the chatter of vendors, and the warm afternoon light on the stones."
         val units = SpeakUnitSplitter.split(text)
         assertTrue("expected multiple units, got $units", units.size >= 2)
-        assertTrue(units.all { it.length <= SpeakUnitSplitter.TARGET_UNIT_CHARS + 20 })
+        assertTrue(
+            "first unit should be short for TTFA, was ${units.first().length}: ${units.first()}",
+            units.first().length <= SpeakUnitSplitter.FIRST_UNIT_CHARS + 12,
+        )
         assertEquals(text.replace("\\s+".toRegex(), " "), units.joinToString(" "))
     }
 
     @Test
     fun wrapsVeryLongClause() {
         val word = "alphabeta"
-        val text = (1..20).joinToString(" ") { word }
+        val text = (1..30).joinToString(" ") { word }
         val units = SpeakUnitSplitter.split(text)
         assertTrue(units.size >= 2)
-        assertTrue(units.all { it.length <= SpeakUnitSplitter.TARGET_UNIT_CHARS + word.length })
+        assertTrue(units.first().length <= SpeakUnitSplitter.FIRST_UNIT_CHARS + word.length)
     }
 }

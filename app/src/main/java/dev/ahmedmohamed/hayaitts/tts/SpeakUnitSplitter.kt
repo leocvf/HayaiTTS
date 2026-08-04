@@ -14,8 +14,14 @@ internal object SpeakUnitSplitter {
     private val sentenceBreak = Regex("(?<=[.!?…])[\"'”’]?\\s+(?=[\"'“‘]?\\p{L})")
     private val clauseBreak = Regex("(?<=[,;:—–])\\s+")
 
-    /** Soft target for one synth unit with cori-high (keeps TTFA under ~1s). */
-    const val TARGET_UNIT_CHARS = 48
+    /**
+     * Soft target for body units. Larger than [FIRST_UNIT_CHARS] so we amortize
+     * Piper's ~1s fixed cost per generate() after audio has already started.
+     */
+    const val TARGET_UNIT_CHARS = 96
+
+    /** First unit stays short — this is what the listener waits on. */
+    const val FIRST_UNIT_CHARS = 36
 
     /** Never emit a fragment shorter than this unless it's the whole remainder. */
     private const val MIN_UNIT_CHARS = 18
@@ -40,7 +46,21 @@ internal object SpeakUnitSplitter {
                 units.addAll(splitLongUnit(sentence))
             }
         }
-        return units.ifEmpty { listOf(trimmed) }
+        val packed = units.ifEmpty { listOf(trimmed) }
+        return ensureShortHead(packed)
+    }
+
+    /**
+     * Guarantee the first speak unit is ≤ [FIRST_UNIT_CHARS] when the request
+     * is long enough to split — TTFA is dominated by that first generate().
+     */
+    private fun ensureShortHead(units: List<String>): List<String> {
+        if (units.isEmpty()) return units
+        val head = units.first()
+        if (head.length <= FIRST_UNIT_CHARS) return units
+        val headParts = wrapByWords(head, FIRST_UNIT_CHARS)
+        if (headParts.size <= 1) return units
+        return headParts + units.drop(1)
     }
 
     private fun splitLongUnit(text: String): List<String> {
