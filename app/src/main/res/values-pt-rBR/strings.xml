@@ -391,7 +391,7 @@
 
     <!-- v2.5 -->
     <string name="crash_title">O HayaiTTS travou</string>
-    <string name="crash_body">Desculpe — algo deu errado. Copie o relatório abaixo e cole em uma issue do GitHub em github.com/HayaiApp/HayaiTTS para que possamos corrigir.</string>
+    <string name="crash_body">Desculpe — algo deu errado. Copie o relatório abaixo e cole em uma issue do GitHub em github.com/leocvf/HayaiTTS para que possamos corrigir.</string>
     <string name="crash_copy">Copiar relatório</string>
     <string name="crash_restart">Reiniciar</string>
     <string name="crash_copied">Copiado para a área de transferência</string>

@@ -54,6 +54,13 @@ class UpdateChecker(
      * the timestamp is persisted via [SettingsRepository.setLastUpdateCheckMillis].
      */
     suspend fun check(force: Boolean = false): UpdateStatus = withContext(dispatchers.io) {
+        // Sideloaded CI / debug APKs are not release-channel builds; comparing
+        // them to GitHub Releases produces perpetual "update available" prompts.
+        if (BuildConfig.DEBUG) {
+            log.d { "Skipping update check on debug build (${BuildConfig.VERSION_NAME})" }
+            return@withContext UpdateStatus.UpToDate
+        }
+
         val channel = settings.updateChannel.first()
         if (!force) {
             val last = settings.lastUpdateCheckMillis.first()
@@ -64,10 +71,8 @@ class UpdateChecker(
             }
         }
 
-        // Stable/Beta releases live on the main repo; nightlies were split
-        // out to HayaiApp/HayaiTTS-nightly so the main repo's Releases page
-        // stays focused on production-ready builds. Pick the URL based on
-        // the user's configured channel.
+        // leocvf fork: all channels read this fork's Releases (not upstream
+        // HayaiApp/HayaiTTS, which would keep offering unrelated APKs).
         val url = when (channel) {
             UpdateChannel.NIGHTLY -> NIGHTLY_RELEASES_URL
             UpdateChannel.STABLE, UpdateChannel.BETA -> RELEASES_URL
@@ -138,16 +143,16 @@ class UpdateChecker(
     }
 
     companion object {
+        /** Fork releases — https://github.com/leocvf/HayaiTTS/releases */
         const val RELEASES_URL =
-            "https://api.github.com/repos/HayaiApp/HayaiTTS/releases?per_page=30"
+            "https://api.github.com/repos/leocvf/HayaiTTS/releases?per_page=30"
 
         /**
-         * Dedicated nightly repo. The main repo now only hosts stable + beta
-         * releases (see `.github/workflows/build_push.yml`); nightly `r###`
-         * tags land here so users on the Nightly channel still get pinged.
+         * Same fork repo for nightlies (this fork does not use a separate
+         * *-nightly repository). Tags like `r###` or prereleases still match
+         * via [pickLatestMatching].
          */
-        const val NIGHTLY_RELEASES_URL =
-            "https://api.github.com/repos/HayaiApp/HayaiTTS-nightly/releases?per_page=30"
+        const val NIGHTLY_RELEASES_URL = RELEASES_URL
 
         // Matches the per-tag universal-ABI asset produced by build_push.yml:
         // `hayaitts-v<tag>.apk` (no ABI infix). The per-ABI files
@@ -178,10 +183,19 @@ class UpdateChecker(
         }
 
         private fun parseVersion(raw: String): List<Int> {
-            // Strip a leading `v` and split on `.` and `-b` so `1.0.0-b3`
-            // parses to [1,0,0,3] (beta builds compare *below* stable of the
-            // same triple because the missing 4th slot defaults to 0).
-            val cleaned = raw.removePrefix("v").removePrefix("r")
+            // Strip a leading `v`/`r`, CI suffixes (`-debug`, `-npu`), and
+            // git-sha style `npu-<hex>` names so they don't compare as 0.0.0
+            // against real semver tags on the fork.
+            var cleaned = raw.removePrefix("v").removePrefix("r")
+            cleaned = cleaned
+                .removeSuffix("-debug")
+                .removeSuffix("-npu")
+                .removePrefix("npu-")
+            // Drop a trailing 7–40 char hex commit if present.
+            cleaned = cleaned.replace(Regex("^[0-9a-f]{7,40}$"), "0")
+            if (cleaned.contains('.')) {
+                cleaned = cleaned.substringBefore("-")
+            }
             return cleaned.split('.', '-', 'b')
                 .filter { it.isNotBlank() }
                 .map { it.toIntOrNull() ?: 0 }

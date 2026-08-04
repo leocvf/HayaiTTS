@@ -47,7 +47,9 @@ jobs:
 
       - name: Build debug + release (unsigned)
         env:
-          HAYAITTS_VERSION_NAME: npu-${{ github.sha }}
+          # Semver-compatible name so the in-app updater can compare against
+          # leocvf/HayaiTTS Releases (not a bare git sha, which always looked older).
+          HAYAITTS_VERSION_NAME: 2.6.2-npu
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug assembleRelease --stacktrace

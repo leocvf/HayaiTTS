@@ -313,6 +313,6 @@ private fun ExpandableCard(
     }
 }
 
-private const val REPO_URL = "https://github.com/avnology/HayaiTTS"
+private const val REPO_URL = "https://github.com/leocvf/HayaiTTS"
 private const val SHERPA_DOCS_URL =
     "https://k2-fsa.github.io/sherpa/onnx/tts/index.html"
