@@ -199,7 +199,7 @@
     <string name="settings_help_label">Aide et FAQ</string>
     <string name="settings_help_subtitle">Configuration, dépannage et conseils</string>
     <string name="settings_section_performance">Performances et matériel</string>
-    <string name="settings_inference_provider">Accélérateur d'inférence</string>
+    <string name="settings_inference_provider">Accélérateur d\'inférence</string>
     <string name="settings_inference_provider_subtitle">CPU, NNAPI ou Qualcomm Hexagon NPU (QNN). Auto préfère QNN si les libs et le SoC le permettent.</string>
     <string name="settings_provider_auto">Auto</string>
     <string name="settings_provider_cpu">CPU</string>
