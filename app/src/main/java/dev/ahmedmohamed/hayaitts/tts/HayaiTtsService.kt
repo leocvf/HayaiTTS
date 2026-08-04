@@ -41,17 +41,30 @@ class HayaiTtsService : TextToSpeechService() {
     override fun onIsLanguageAvailable(lang: String?, country: String?, variant: String?): Int {
         val voices = runtimeOrNull()?.listAvailableVoices().orEmpty()
         val requested = TtsLocale.buildBcp47(lang, country, variant)
+        val reqRegion = TtsLocale.normalizeRegion(country)
         val result = when {
             requested.isEmpty() -> TextToSpeech.LANG_NOT_SUPPORTED
-            voices.any { it.matchesLocale(requested) } -> TextToSpeech.LANG_AVAILABLE
+            // Prefer country-level match — some OEM Settings UIs treat
+            // LANG_AVAILABLE (0) as failure in truthy checks.
+            voices.any { it.matchesLocale(requested) && reqRegion.isNotEmpty() } ->
+                TextToSpeech.LANG_COUNTRY_AVAILABLE
             voices.any { it.matchesLanguage(lang) } -> TextToSpeech.LANG_AVAILABLE
             else -> TextToSpeech.LANG_NOT_SUPPORTED
         }
         TtsLog.d(
             "onIsLanguageAvailable lang=$lang country=$country -> $requested " +
-                "voices=${voices.size} result=$result",
+                "voices=${voices.size} result=${ttsLangResultName(result)}",
         )
         return result
+    }
+
+    private fun ttsLangResultName(code: Int): String = when (code) {
+        TextToSpeech.LANG_AVAILABLE -> "LANG_AVAILABLE"
+        TextToSpeech.LANG_COUNTRY_AVAILABLE -> "LANG_COUNTRY_AVAILABLE"
+        TextToSpeech.LANG_COUNTRY_VAR_AVAILABLE -> "LANG_COUNTRY_VAR_AVAILABLE"
+        TextToSpeech.LANG_MISSING_DATA -> "LANG_MISSING_DATA"
+        TextToSpeech.LANG_NOT_SUPPORTED -> "LANG_NOT_SUPPORTED"
+        else -> code.toString()
     }
 
     override fun onLoadLanguage(lang: String?, country: String?, variant: String?): Int =

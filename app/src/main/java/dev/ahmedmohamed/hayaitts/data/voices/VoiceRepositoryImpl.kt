@@ -14,6 +14,7 @@ import dev.ahmedmohamed.hayaitts.domain.repo.VoiceRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import java.io.File
 import java.util.Locale
 
@@ -89,11 +90,35 @@ class VoiceRepositoryImpl(
     suspend fun installedSnapshot(): List<InstalledVoice> =
         dao.getAllSnapshot().map { it.toDomain() }
 
+    /**
+     * Room stores languages as comma-separated BCP-47 (`en-GB,en-US`). Some
+     * older / repaired rows accidentally persisted a JSON array (`["en-GB"]`);
+     * accept both so system TTS locale matching keeps working.
+     */
+    private fun parseLanguagesField(raw: String): List<String> {
+        if (raw.isBlank()) return emptyList()
+        val trimmed = raw.trim()
+        if (trimmed.startsWith("[")) {
+            return runCatching {
+                catalogJson.decodeFromString(
+                    ListSerializer(String.serializer()),
+                    trimmed,
+                )
+            }.getOrElse {
+                trimmed.removePrefix("[").removeSuffix("]")
+                    .split(',')
+                    .map { it.trim().trim('"') }
+                    .filter { it.isNotEmpty() }
+            }
+        }
+        return trimmed.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
     private fun InstalledVoiceEntity.toDomain(): InstalledVoice = InstalledVoice(
         voiceId = voiceId,
         family = ModelFamily.fromCatalog(family),
         title = title,
-        languages = if (languages.isEmpty()) emptyList() else languages.split(',').map { it.trim() },
+        languages = parseLanguagesField(languages),
         speakers = runCatching {
             catalogJson.decodeFromString(speakerListSerializer, speakersJson)
         }.getOrElse {
