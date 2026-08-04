@@ -1,0 +1,69 @@
+# GitHub-hosted APK build for the leocvf fork.
+# Upstream workflows use Blacksmith runners; this one uses ubuntu-latest so
+# forks get artifacts without extra CI accounts.
+name: Build APK
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  push:
+    branches:
+      - main
+      - feature/qnn-npu
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'tools/qnn/**'
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Assemble APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install platform + build-tools
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build debug + release (unsigned)
+        env:
+          HAYAITTS_VERSION_NAME: npu-${{ github.sha }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug assembleRelease --stacktrace
+
+      - name: Upload debug universal APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: hayaitts-debug-universal-${{ github.sha }}
+          path: app/build/outputs/apk/debug/app-*-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload release unsigned APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: hayaitts-release-unsigned-${{ github.sha }}
+          path: app/build/outputs/apk/release/*-unsigned.apk
+          if-no-files-found: error
+          retention-days: 14
