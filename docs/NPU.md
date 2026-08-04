@@ -1,13 +1,16 @@
 # Qualcomm NPU (QNN) support — leocvf/HayaiTTS fork
 
-This fork adds a real **Hexagon HTP** path for on-device TTS via sherpa-onnx
-`provider=qnn`, aimed first at **SM8750** (Snapdragon 8 Elite).
+This fork adds an **optional** Hexagon HTP path for on-device TTS via
+sherpa-onnx `provider=qnn`, aimed first at **SM8750** (Snapdragon 8 Elite).
+
+**Default is CPU.** Streaming to other apps (Piper, Kokoro, all families) does
+not depend on NPU. Enable QNN only from Settings after building the QNN AAR.
 
 ## Status
 
 | Layer | Status |
 |---|---|
-| Settings → Inference accelerator (Auto / CPU / NNAPI / QNN) | Done |
+| Settings → Inference accelerator (default **CPU**; QNN opt-in) | Done |
 | SoC probe (SM8750 → HTP v79) | Done |
 | Voice `qnn/` artifact loader (`model.int8.onnx`, `manifest.json`) | Done |
 | CPU fallback on QNN load failure | Done |

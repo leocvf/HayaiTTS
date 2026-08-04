@@ -62,8 +62,8 @@ class SettingsRepositoryImpl(
     override val inferenceProvider: Flow<InferenceProvider> = store.data.map { prefs ->
         val raw = prefs[KEY_INFERENCE_PROVIDER]
         if (raw != null) return@map InferenceProvider.fromStorage(raw)
-        // Migrate legacy boolean: NNAPI on → NNAPI, else AUTO (not hard CPU).
-        if (prefs[KEY_USE_NNAPI] == true) InferenceProvider.NNAPI else InferenceProvider.AUTO
+        // Legacy NNAPI toggle → NNAPI; otherwise stay on CPU (NPU is opt-in).
+        if (prefs[KEY_USE_NNAPI] == true) InferenceProvider.NNAPI else InferenceProvider.CPU
     }
 
     override suspend fun setInferenceProvider(value: InferenceProvider) {

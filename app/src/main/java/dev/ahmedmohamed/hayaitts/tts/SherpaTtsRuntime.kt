@@ -126,6 +126,10 @@ class SherpaTtsRuntime private constructor(
      * synthesis to finish. Returning `0` from [onChunk] cancels generation
      * (sherpa-onnx contract); any non-zero return value asks for more.
      *
+     * Used by the system [HayaiTtsService] for **every** family the runtime
+     * can load (Piper, VITS, Kokoro, Kitten, Matcha, ZipVoice, Pocket,
+     * Supertonic) — same `OfflineTts.generateWithCallback` JNI path.
+     *
      * Pitch shifting is applied *per chunk*. The resampler is stateless on
      * the chunk boundary, so very fine pitch shifts at chunk seams may
      * introduce a click — caller code that values low-latency over fidelity
@@ -302,7 +306,7 @@ class SherpaTtsRuntime private constructor(
         val settings = runCatching { GlobalContext.get().get<SettingsRepository>() }.getOrNull()
         val preference = runCatching {
             runBlocking { settings?.inferenceProvider?.first() }
-        }.getOrNull() ?: InferenceProvider.AUTO
+        }.getOrNull() ?: InferenceProvider.CPU
         val numThreads = runCatching { runBlocking { settings?.synthesisThreads?.first() } }.getOrNull() ?: 4
         val maxNumSentences = runCatching { runBlocking { settings?.maxNumSentences?.first() } }.getOrNull() ?: 2
         val voice = installedVoiceOf(voiceId)

@@ -29,7 +29,7 @@ interface SettingsRepository {
 
     /**
      * Preferred ONNX Runtime execution provider for synthesis.
-     * Defaults to [InferenceProvider.AUTO].
+     * Defaults to [InferenceProvider.CPU] — NPU/NNAPI are opt-in only.
      */
     val inferenceProvider: Flow<InferenceProvider>
     suspend fun setInferenceProvider(value: InferenceProvider)

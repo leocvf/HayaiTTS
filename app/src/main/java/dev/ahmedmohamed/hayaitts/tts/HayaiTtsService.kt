@@ -197,10 +197,9 @@ class HayaiTtsService : TextToSpeechService() {
             return
         }
 
-        // Stream chunks as sherpa produces them so time-to-first-audio is a
-        // fraction of full-utterance synthesis. Waiting for the whole FloatArray
-        // (previous behavior) made even fast Piper voices feel sluggish.
-        try {
+        // Stream for all families (Piper, Kokoro, …). Fall back to one-shot
+        // synthesis if a model/JNI path rejects generateWithCallback.
+        val streamed = try {
             runtime.synthesizeStreaming(
                 voiceId = voice.voiceId,
                 text = text,
@@ -216,10 +215,31 @@ class HayaiTtsService : TextToSpeechService() {
                 if (!streamPcmChunk(callback, chunk)) return@synthesizeStreaming 0
                 1
             }
+            true
         } catch (t: Throwable) {
-            log.e(t) { "sherpa-onnx streaming synthesis failed" }
-            callback.error()
-            return
+            log.w(t) { "Streaming failed for ${voice.voiceId}; falling back to buffered synth" }
+            false
+        }
+
+        if (!streamed && !stopRequested) {
+            try {
+                val output = runtime.synthesize(
+                    voiceId = voice.voiceId,
+                    text = text,
+                    sid = sid,
+                    speed = speed,
+                    pitch = tuning.pitch,
+                    lengthScale = tuning.lengthScale,
+                    noiseScale = tuning.noiseScale,
+                    noiseScaleW = tuning.noiseScaleW,
+                    languageHint = requestLanguageHint,
+                )
+                if (!stopRequested) streamPcmChunk(callback, output.samples)
+            } catch (t: Throwable) {
+                log.e(t) { "sherpa-onnx synthesis failed" }
+                callback.error()
+                return
+            }
         }
 
         callback.done()

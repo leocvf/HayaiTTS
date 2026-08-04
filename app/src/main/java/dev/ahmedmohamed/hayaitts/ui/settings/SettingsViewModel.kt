@@ -57,7 +57,7 @@ class SettingsViewModel(
         val defaultsByLocale: Map<String, String> = emptyMap(),
         val totalInstalledBytes: Long = 0L,
         val moveProgress: MoveProgress = MoveProgress.Idle,
-        val inferenceProvider: InferenceProvider = InferenceProvider.AUTO,
+        val inferenceProvider: InferenceProvider = InferenceProvider.CPU,
         val npuSummary: String = "",
         val qnnLibsPresent: Boolean = false,
         val synthesisThreads: Int = 4,

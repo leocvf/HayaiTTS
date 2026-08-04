@@ -8,6 +8,8 @@ package dev.ahmedmohamed.hayaitts.domain.model
  * - [NNAPI] → `"nnapi"` (Android Neural Networks API; often falls back / crashes on TTS graphs)
  * - [QNN] → `"qnn"` (Qualcomm Hexagon HTP via ORT QNN EP — requires QNN-enabled AAR + libs)
  * - [AUTO] → prefer QNN when the device + native stack + voice artifacts allow it, else CPU
+ *
+ * Default for new installs is [CPU]. QNN/NNAPI/AUTO are opt-in in Settings.
  */
 enum class InferenceProvider {
     AUTO,
@@ -26,8 +28,8 @@ enum class InferenceProvider {
 
     companion object {
         fun fromStorage(raw: String?): InferenceProvider {
-            if (raw.isNullOrBlank()) return AUTO
-            return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: AUTO
+            if (raw.isNullOrBlank()) return CPU
+            return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: CPU
         }
     }
 }
