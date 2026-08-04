@@ -199,6 +199,14 @@
     <string name="settings_help_label">Aide et FAQ</string>
     <string name="settings_help_subtitle">Configuration, dépannage et conseils</string>
     <string name="settings_section_performance">Performances et matériel</string>
+    <string name="settings_inference_provider">Accélérateur d'inférence</string>
+    <string name="settings_inference_provider_subtitle">CPU, NNAPI ou Qualcomm Hexagon NPU (QNN). Auto préfère QNN si les libs et le SoC le permettent.</string>
+    <string name="settings_provider_auto">Auto</string>
+    <string name="settings_provider_cpu">CPU</string>
+    <string name="settings_provider_nnapi">NNAPI</string>
+    <string name="settings_provider_qnn">Qualcomm NPU (QNN)</string>
+    <string name="settings_qnn_libs_present">Bibliothèques natives QNN détectées</string>
+    <string name="settings_qnn_libs_missing">Libs QNN manquantes — construire avec tools/qnn ou les placer dans jniLibs</string>
     <string name="settings_nnapi">Accélération matérielle (NNAPI)</string>
     <string name="settings_nnapi_subtitle">Utilise l\'API Neural Networks d\'Android pour accélérer l\'inférence quand c\'est possible.</string>
     <string name="settings_threads">Threads de synthèse</string>

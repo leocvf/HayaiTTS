@@ -1,5 +1,6 @@
 package dev.ahmedmohamed.hayaitts.domain.repo
 
+import dev.ahmedmohamed.hayaitts.domain.model.InferenceProvider
 import dev.ahmedmohamed.hayaitts.domain.model.StorageLocation
 import dev.ahmedmohamed.hayaitts.domain.model.UpdateChannel
 import kotlinx.coroutines.flow.Flow
@@ -26,6 +27,18 @@ interface SettingsRepository {
     val lastUpdateCheckMillis: Flow<Long>
     suspend fun setLastUpdateCheckMillis(value: Long)
 
+    /**
+     * Preferred ONNX Runtime execution provider for synthesis.
+     * Defaults to [InferenceProvider.AUTO].
+     */
+    val inferenceProvider: Flow<InferenceProvider>
+    suspend fun setInferenceProvider(value: InferenceProvider)
+
+    /**
+     * Legacy boolean mapped onto [inferenceProvider].
+     * `true` ⇔ [InferenceProvider.NNAPI]; kept so older DataStore values and
+     * callers keep compiling during the QNN migration.
+     */
     val useNnapi: Flow<Boolean>
     suspend fun setUseNnapi(value: Boolean)
 

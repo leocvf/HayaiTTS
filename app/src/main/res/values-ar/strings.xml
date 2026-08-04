@@ -188,6 +188,14 @@
     <string name="settings_help_label">المساعدة والأسئلة الشائعة</string>
     <string name="settings_help_subtitle">الإعداد واستكشاف الأخطاء ونصائح</string>
     <string name="settings_section_performance">الأداء والعتاد</string>
+    <string name="settings_inference_provider">مُسرّع الاستدلال</string>
+    <string name="settings_inference_provider_subtitle">CPU أو NNAPI أو Qualcomm Hexagon NPU (QNN). الوضع التلقائي يفضّل QNN عند توفر المكتبات والشريحة.</string>
+    <string name="settings_provider_auto">تلقائي</string>
+    <string name="settings_provider_cpu">CPU</string>
+    <string name="settings_provider_nnapi">NNAPI</string>
+    <string name="settings_provider_qnn">Qualcomm NPU (QNN)</string>
+    <string name="settings_qnn_libs_present">تم اكتشاف مكتبات QNN الأصلية</string>
+    <string name="settings_qnn_libs_missing">مكتبات QNN غير موجودة — ابنِ عبر tools/qnn أو ضعها في jniLibs</string>
     <string name="settings_nnapi">تسريع العتاد (NNAPI)</string>
     <string name="settings_nnapi_subtitle">استخدم Android Neural Networks API لاستدلال أسرع عند الدعم.</string>
     <string name="settings_threads">سلاسل التركيب</string>

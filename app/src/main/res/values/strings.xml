@@ -149,6 +149,14 @@
     <string name="settings_license_dialog_close">Close</string>
 
     <string name="settings_section_performance">Performance &amp; Hardware</string>
+    <string name="settings_inference_provider">Inference accelerator</string>
+    <string name="settings_inference_provider_subtitle">CPU, NNAPI, or Qualcomm Hexagon NPU (QNN). Auto prefers QNN when libs and SoC allow.</string>
+    <string name="settings_provider_auto">Auto</string>
+    <string name="settings_provider_cpu">CPU</string>
+    <string name="settings_provider_nnapi">NNAPI</string>
+    <string name="settings_provider_qnn">Qualcomm NPU (QNN)</string>
+    <string name="settings_qnn_libs_present">QNN native libraries detected</string>
+    <string name="settings_qnn_libs_missing">QNN libs missing — build with tools/qnn or drop into jniLibs</string>
     <string name="settings_nnapi">Hardware Acceleration (NNAPI)</string>
     <string name="settings_nnapi_subtitle">Use Android Neural Networks API for faster model inference when supported.</string>
     <string name="settings_threads">Synthesis Threads</string>

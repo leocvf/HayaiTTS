@@ -21,3 +21,7 @@ signing.properties
 *.keystore
 __pycache__/
 shard-plan.json
+# Qualcomm QNN proprietary binaries — never commit SDK libs or local QNN AARs.
+app/src/main/jniLibs/**/*.so
+app/libs/sherpa-onnx-qnn.aar
+app/libs/qnn/

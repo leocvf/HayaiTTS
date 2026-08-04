@@ -6,6 +6,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.ahmedmohamed.hayaitts.core.dispatchers.DispatcherProvider
 import dev.ahmedmohamed.hayaitts.data.storage.StorageMigrator
+import dev.ahmedmohamed.hayaitts.data.device.QualcommNpuProbe
+import dev.ahmedmohamed.hayaitts.data.npu.QnnNativeLibs
+import dev.ahmedmohamed.hayaitts.domain.model.InferenceProvider
 import dev.ahmedmohamed.hayaitts.domain.model.InstalledVoice
 import dev.ahmedmohamed.hayaitts.domain.model.MoveProgress
 import dev.ahmedmohamed.hayaitts.domain.model.StorageLocation
@@ -54,7 +57,9 @@ class SettingsViewModel(
         val defaultsByLocale: Map<String, String> = emptyMap(),
         val totalInstalledBytes: Long = 0L,
         val moveProgress: MoveProgress = MoveProgress.Idle,
-        val useNnapi: Boolean = false,
+        val inferenceProvider: InferenceProvider = InferenceProvider.AUTO,
+        val npuSummary: String = "",
+        val qnnLibsPresent: Boolean = false,
         val synthesisThreads: Int = 2,
         val maxNumSentences: Int = 2,
     ) {
@@ -72,6 +77,8 @@ class SettingsViewModel(
 
     private val totalBytes = MutableStateFlow(0L)
     private val moveProgress = MutableStateFlow<MoveProgress>(MoveProgress.Idle)
+    private val npuReport = QualcommNpuProbe.probe(File(context.applicationInfo.nativeLibraryDir))
+    private val qnnLibsPresent = QnnNativeLibs.resolve(context) != null
 
     val uiState: StateFlow<SettingsUiState> = combine(
         settings.wifiOnly,
@@ -80,7 +87,7 @@ class SettingsViewModel(
         defaults.defaults,
         totalBytes,
         moveProgress,
-        settings.useNnapi,
+        settings.inferenceProvider,
         settings.synthesisThreads,
         settings.maxNumSentences,
     ) { values ->
@@ -92,14 +99,19 @@ class SettingsViewModel(
             defaultsByLocale = @Suppress("UNCHECKED_CAST") (values[3] as Map<String, String>),
             totalInstalledBytes = values[4] as Long,
             moveProgress = values[5] as MoveProgress,
-            useNnapi = values[6] as Boolean,
+            inferenceProvider = values[6] as InferenceProvider,
+            npuSummary = npuReport.summary,
+            qnnLibsPresent = qnnLibsPresent,
             synthesisThreads = values[7] as Int,
             maxNumSentences = values[8] as Int,
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = SettingsUiState(),
+        initialValue = SettingsUiState(
+            npuSummary = npuReport.summary,
+            qnnLibsPresent = qnnLibsPresent,
+        ),
     )
 
     private val cacheClearedEvents = MutableStateFlow<Long?>(null)
@@ -127,6 +139,10 @@ class SettingsViewModel(
 
     fun setUseNnapi(value: Boolean) {
         viewModelScope.launch { settings.setUseNnapi(value) }
+    }
+
+    fun setInferenceProvider(value: InferenceProvider) {
+        viewModelScope.launch { settings.setInferenceProvider(value) }
     }
 
     fun setSynthesisThreads(value: Int) {

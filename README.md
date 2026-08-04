@@ -1,22 +1,27 @@
 <div align="center">
 
-# HayaiTTS
+# HayaiTTS (NPU fork)
 
-**Offline, on-device neural text-to-speech for Android.**
+**Offline, on-device neural text-to-speech for Android — with Qualcomm Hexagon QNN.**
 
-[![CI](https://github.com/HayaiApp/HayaiTTS/actions/workflows/build_check.yml/badge.svg)](https://github.com/HayaiApp/HayaiTTS/actions/workflows/build_check.yml)
-[![Release](https://github.com/HayaiApp/HayaiTTS/actions/workflows/build_push.yml/badge.svg)](https://github.com/HayaiApp/HayaiTTS/actions/workflows/build_push.yml)
-[![Catalog refresh](https://github.com/HayaiApp/HayaiTTS/actions/workflows/catalog-refresh.yml/badge.svg)](https://github.com/HayaiApp/HayaiTTS/actions/workflows/catalog-refresh.yml)
+Fork of [HayaiApp/HayaiTTS](https://github.com/HayaiApp/HayaiTTS) maintained at
+[leocvf/HayaiTTS](https://github.com/leocvf/HayaiTTS). Adds Snapdragon HTP
+acceleration (`provider=qnn`) aimed at **SM8750** (e.g. Galaxy S25).
+
 [![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
-[![Latest release](https://img.shields.io/github/v/release/HayaiApp/HayaiTTS)](https://github.com/HayaiApp/HayaiTTS/releases)
 
 </div>
+
+> **NPU docs for agents (RTX 3090 conversion):**  
+> [`docs/AGENTS_3090_QNN_CONVERSION.md`](docs/AGENTS_3090_QNN_CONVERSION.md) · [`docs/NPU.md`](docs/NPU.md)
 
 A drop-in replacement for the stock Android TTS engine. Synthesis happens
 locally on the phone via [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)
 &mdash; no network, no account, no telemetry. Every app on the device that
 calls into `TextToSpeech` (TalkBack, navigation, reader apps, the browser's
 read-aloud) speaks with whichever voice you install.
+
+**applicationId:** `com.leocvf.hayaitts` (installs beside upstream HayaiTTS).
 
 - **600+ voices** across 7 model families (Piper, VITS, Matcha, Kokoro,
   Kitten, Supertonic, ZipVoice, Pocket), tens of languages. Full index

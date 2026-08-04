@@ -28,7 +28,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "dev.ahmedmohamed.hayaitts"
+        applicationId = "com.leocvf.hayaitts"
         minSdk = 26
         targetSdk = 36
         versionCode = 204
@@ -42,7 +42,7 @@ android {
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
             ?.removePrefix("v")
-            ?: "2.5.1"
+            ?: "2.6.0-npu"
 
         // Room schema export. KSP picks this up via the `room` argument and
         // writes JSON snapshots of each entity into app/schemas/. Schemas are
@@ -212,7 +212,13 @@ dependencies {
     // The AAR contains classes.jar (Kotlin glue for every TTS family) plus
     // jni/<abi>/{libonnxruntime,libsherpa-onnx-c-api,libsherpa-onnx-cxx-api,libsherpa-onnx-jni}.so
     // for arm64-v8a, armeabi-v7a, x86, and x86_64.
-    implementation(files("libs/sherpa-onnx-1.13.2.aar"))
+    // Prefer a locally built QNN-enabled AAR when present (see tools/qnn/).
+    val qnnAar = file("libs/sherpa-onnx-qnn.aar")
+    if (qnnAar.exists()) {
+        implementation(files(qnnAar))
+    } else {
+        implementation(files("libs/sherpa-onnx-1.13.2.aar"))
+    }
 
     testImplementation(libs.junit4)
     testImplementation(libs.coroutines.test)

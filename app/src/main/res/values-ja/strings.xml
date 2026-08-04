@@ -188,6 +188,14 @@
     <string name="settings_help_label">ヘルプと FAQ</string>
     <string name="settings_help_subtitle">セットアップ・トラブルシューティング・コツ</string>
     <string name="settings_section_performance">パフォーマンスとハードウェア</string>
+    <string name="settings_inference_provider">推論アクセラレータ</string>
+    <string name="settings_inference_provider_subtitle">CPU / NNAPI / Qualcomm Hexagon NPU (QNN)。Auto は対応 SoC とライブラリがあるとき QNN を優先します。</string>
+    <string name="settings_provider_auto">自動</string>
+    <string name="settings_provider_cpu">CPU</string>
+    <string name="settings_provider_nnapi">NNAPI</string>
+    <string name="settings_provider_qnn">Qualcomm NPU (QNN)</string>
+    <string name="settings_qnn_libs_present">QNN ネイティブライブラリを検出</string>
+    <string name="settings_qnn_libs_missing">QNN libs がありません — tools/qnn でビルドするか jniLibs に配置</string>
     <string name="settings_nnapi">ハードウェアアクセラレーション (NNAPI)</string>
     <string name="settings_nnapi_subtitle">対応端末で Android Neural Networks API を使って高速に推論。</string>
     <string name="settings_threads">合成スレッド数</string>

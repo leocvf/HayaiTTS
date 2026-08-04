@@ -77,6 +77,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.ahmedmohamed.hayaitts.BuildConfig
 import dev.ahmedmohamed.hayaitts.R
 import dev.ahmedmohamed.hayaitts.data.update.UpdateStatus
+import dev.ahmedmohamed.hayaitts.domain.model.InferenceProvider
 import dev.ahmedmohamed.hayaitts.domain.model.UpdateChannel
 import dev.ahmedmohamed.hayaitts.domain.model.InstalledVoice
 import dev.ahmedmohamed.hayaitts.domain.model.StorageLocation
@@ -151,6 +152,7 @@ fun SettingsScreen(
     var licenseDialogOpen by remember { mutableStateOf(false) }
     var channelPickerOpen by remember { mutableStateOf(false) }
     var threadsDialogOpen by remember { mutableStateOf(false) }
+    var providerDialogOpen by remember { mutableStateOf(false) }
     var maxSentencesDialogOpen by remember { mutableStateOf(false) }
     var languagePickerOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -184,6 +186,8 @@ fun SettingsScreen(
         " " + stringResource(R.string.settings_clear_cache_subtitle)
 
     val labelPerfSection = stringResource(R.string.settings_section_performance)
+    val labelProvider = stringResource(R.string.settings_inference_provider) +
+        " " + stringResource(R.string.settings_inference_provider_subtitle)
     val labelNnapi = stringResource(R.string.settings_nnapi) +
         " " + stringResource(R.string.settings_nnapi_subtitle)
     val labelThreads = stringResource(R.string.settings_threads) +
@@ -219,7 +223,7 @@ fun SettingsScreen(
         *state.installedLocales.toTypedArray(),
     )
     val showStorageSection = matches(labelTotalSize, labelClearCache)
-    val showPerfSection = matches(labelNnapi, labelThreads, labelMaxSentences)
+    val showPerfSection = matches(labelProvider, labelNnapi, labelThreads, labelMaxSentences)
     val showUpdatesSection = matches(labelUpdateChannel, labelCurrentVersion, labelCheckUpdates, labelLastChecked)
     val showAboutSection = matches(labelAppName, labelHelp, labelLicense, labelPoweredBy)
 
@@ -422,17 +426,29 @@ fun SettingsScreen(
             }
 
             if (showPerfSection) item("performance_header") { SectionHeader(labelPerfSection) }
-            if (showPerfSection && matches(labelNnapi)) item("nnapi") {
+            if (showPerfSection && matches(labelProvider)) item("inference_provider") {
                 ListItem(
                     leadingContent = { Icon(Icons.Outlined.Bolt, contentDescription = null) },
-                    headlineContent = { Text(stringResource(R.string.settings_nnapi)) },
-                    supportingContent = { Text(stringResource(R.string.settings_nnapi_subtitle)) },
-                    trailingContent = {
-                        Switch(
-                            checked = state.useNnapi,
-                            onCheckedChange = viewModel::setUseNnapi,
+                    headlineContent = { Text(stringResource(R.string.settings_inference_provider)) },
+                    supportingContent = {
+                        Text(
+                            stringResource(R.string.settings_inference_provider_subtitle) +
+                                "\n" + state.npuSummary +
+                                if (state.qnnLibsPresent) {
+                                    "\n" + stringResource(R.string.settings_qnn_libs_present)
+                                } else {
+                                    "\n" + stringResource(R.string.settings_qnn_libs_missing)
+                                },
                         )
                     },
+                    trailingContent = {
+                        Text(
+                            state.inferenceProvider.displayLabel(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    },
+                    modifier = Modifier.clickableRow { providerDialogOpen = true },
                 )
             }
             if (showPerfSection && matches(labelThreads)) item("threads") {
@@ -595,6 +611,18 @@ fun SettingsScreen(
         )
     }
 
+    if (providerDialogOpen) {
+        InferenceProviderDialog(
+            current = state.inferenceProvider,
+            qnnLibsPresent = state.qnnLibsPresent,
+            onPick = { picked ->
+                viewModel.setInferenceProvider(picked)
+                providerDialogOpen = false
+            },
+            onDismiss = { providerDialogOpen = false },
+        )
+    }
+
     if (threadsDialogOpen) {
         ThreadsDialog(
             current = state.synthesisThreads,
@@ -628,6 +656,69 @@ fun SettingsScreen(
             onDismiss = { languagePickerOpen = false },
         )
     }
+}
+
+@Composable
+private fun InferenceProvider.displayLabel(): String = stringResource(
+    when (this) {
+        InferenceProvider.AUTO -> R.string.settings_provider_auto
+        InferenceProvider.CPU -> R.string.settings_provider_cpu
+        InferenceProvider.NNAPI -> R.string.settings_provider_nnapi
+        InferenceProvider.QNN -> R.string.settings_provider_qnn
+    },
+)
+
+@Composable
+private fun InferenceProviderDialog(
+    current: InferenceProvider,
+    qnnLibsPresent: Boolean,
+    onPick: (InferenceProvider) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.settings_inference_provider)) },
+        text = {
+            Column {
+                InferenceProvider.entries.forEach { option ->
+                    val enabled = option != InferenceProvider.QNN || qnnLibsPresent ||
+                        option == InferenceProvider.AUTO
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = enabled) { onPick(option) }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = option == current,
+                            onClick = if (enabled) ({ onPick(option) }) else null,
+                            enabled = enabled,
+                        )
+                        Text(
+                            text = option.displayLabel() +
+                                if (option == InferenceProvider.QNN && !qnnLibsPresent) {
+                                    " — " + stringResource(R.string.settings_qnn_libs_missing)
+                                } else {
+                                    ""
+                                },
+                            modifier = Modifier.padding(start = 8.dp),
+                            color = if (enabled) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                            },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(android.R.string.cancel))
+            }
+        },
+    )
 }
 
 @Composable

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/leocvf/HayaiTTS/tools/qnn/qnn_voice_manifest.schema.json",
+  "title": "HayaiTTS QNN voice manifest",
+  "type": "object",
+  "required": ["schemaVersion", "family", "socTargets", "htpArch", "int8_onnx"],
+  "properties": {
+    "schemaVersion": { "type": "integer", "minimum": 1 },
+    "family": { "type": "string" },
+    "sourceModel": { "type": "string" },
+    "socTargets": {
+      "type": "array",
+      "items": { "type": "string" },
+      "minItems": 1
+    },
+    "htpArch": { "type": "integer" },
+    "qnnSdkVersion": { "type": ["string", "null"] },
+    "int8_onnx": { "type": "string" },
+    "context_binary": { "type": ["string", "null"] },
+    "maxPhonemeIds": { "type": ["integer", "null"] },
+    "notes": { "type": ["string", "null"] }
+  },
+  "additionalProperties": true
+}

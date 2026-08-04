@@ -14,8 +14,12 @@ import com.k2fsa.sherpa.onnx.OfflineTtsPocketModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsSupertonicModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsZipVoiceModelConfig
+import dev.ahmedmohamed.hayaitts.data.device.QualcommNpuProbe
+import dev.ahmedmohamed.hayaitts.data.npu.QnnNativeLibs
+import dev.ahmedmohamed.hayaitts.data.npu.QnnVoiceArtifacts
 import dev.ahmedmohamed.hayaitts.data.playground.PitchResampler
 import dev.ahmedmohamed.hayaitts.data.voices.VoiceRepositoryImpl
+import dev.ahmedmohamed.hayaitts.domain.model.InferenceProvider
 import dev.ahmedmohamed.hayaitts.domain.model.InstalledVoice
 import dev.ahmedmohamed.hayaitts.domain.model.ModelFamily
 import dev.ahmedmohamed.hayaitts.domain.repo.SettingsRepository
@@ -28,9 +32,13 @@ import java.io.File
  * Multi-voice wrapper around sherpa-onnx [OfflineTts]. The runtime holds an
  * LRU of up to [MAX_LOADED_VOICES] loaded engines keyed by every config field
  * that is baked into [OfflineTtsConfig] at construction time: voice id,
- * lengthScale/noiseScale/noiseScaleW buckets, NNAPI flag, thread count, and
- * max-sentences. Pitch is a pure post-process on the FloatArray output and
- * does NOT affect cache keys.
+ * lengthScale/noiseScale/noiseScaleW buckets, inference provider, thread
+ * count, and max-sentences. Pitch is a pure post-process on the FloatArray
+ * output and does NOT affect cache keys.
+ *
+ * Qualcomm NPU path: when [InferenceProvider.QNN] / [InferenceProvider.AUTO]
+ * resolves to `"qnn"`, we preload QNN HTP libs and prefer
+ * `<voiceDir>/qnn/model.int8.onnx` when the voice was converted for this SoC.
  */
 class SherpaTtsRuntime private constructor(
     private val context: Context,
@@ -44,7 +52,7 @@ class SherpaTtsRuntime private constructor(
         val lengthBucket: Int,
         val noiseBucket: Int,
         val noiseWBucket: Int,
-        val useNnapi: Boolean,
+        val provider: String,
         val numThreads: Int,
         val maxNumSentences: Int
     )
@@ -292,7 +300,9 @@ class SherpaTtsRuntime private constructor(
         languageHint: String? = null,
     ): OfflineTts = synchronized(this) {
         val settings = runCatching { GlobalContext.get().get<SettingsRepository>() }.getOrNull()
-        val useNnapi = runCatching { runBlocking { settings?.useNnapi?.first() } }.getOrNull() ?: false
+        val preference = runCatching {
+            runBlocking { settings?.inferenceProvider?.first() }
+        }.getOrNull() ?: InferenceProvider.AUTO
         val numThreads = runCatching { runBlocking { settings?.synthesisThreads?.first() } }.getOrNull() ?: 2
         val maxNumSentences = runCatching { runBlocking { settings?.maxNumSentences?.first() } }.getOrNull() ?: 2
         val voice = installedVoiceOf(voiceId)
@@ -304,27 +314,86 @@ class SherpaTtsRuntime private constructor(
             languageHint = languageHint,
             text = text,
         )
+        val voiceDir = File(
+            voice.installedPath.takeIf { it.isNotBlank() }
+                ?: error("Voice ${voice.voiceId} has no installedPath; reinstall the bundle."),
+        )
+        val provider = resolveProvider(preference, voiceDir)
 
         val lengthB = lengthBucket(lengthScale)
         val noiseB = noiseBucket(noiseScale)
         val noiseWB = noiseBucket(noiseScaleW)
 
-        val key = EngineKey(voiceId, kokoroLanguage, lengthB, noiseB, noiseWB, useNnapi, numThreads, maxNumSentences)
+        val key = EngineKey(voiceId, kokoroLanguage, lengthB, noiseB, noiseWB, provider, numThreads, maxNumSentences)
         loaded[key]?.let { return@synchronized it }
-        val tts = buildEngine(
-            voice = voice,
-            family = family,
-            kokoroLanguage = kokoroLanguage,
-            lengthScale = lengthScale,
-            noiseScale = noiseScale,
-            noiseScaleW = noiseScaleW,
-            useNnapi = useNnapi,
-            numThreads = numThreads,
-            maxNumSentences = maxNumSentences,
-        )
+        val tts = try {
+            buildEngine(
+                voice = voice,
+                family = family,
+                kokoroLanguage = kokoroLanguage,
+                lengthScale = lengthScale,
+                noiseScale = noiseScale,
+                noiseScaleW = noiseScaleW,
+                provider = provider,
+                numThreads = numThreads,
+                maxNumSentences = maxNumSentences,
+            )
+        } catch (t: Throwable) {
+            if (provider == "cpu") throw t
+            log.e(t) { "Failed to load $voiceId with provider=$provider; falling back to cpu" }
+            val cpuKey = key.copy(provider = "cpu")
+            loaded[cpuKey]?.let { return@synchronized it }
+            buildEngine(
+                voice = voice,
+                family = family,
+                kokoroLanguage = kokoroLanguage,
+                lengthScale = lengthScale,
+                noiseScale = noiseScale,
+                noiseScaleW = noiseScaleW,
+                provider = "cpu",
+                numThreads = numThreads,
+                maxNumSentences = maxNumSentences,
+            ).also { loaded[cpuKey] = it; evictIfNeeded(voiceId) }
+        }
         loaded[key] = tts
         evictIfNeeded(voiceId)
         tts
+    }
+
+    /**
+     * Resolves the concrete sherpa-onnx provider string for this voice/device.
+     * AUTO picks QNN only when native libs are present **and** the voice has
+     * matching `qnn/` artifacts (or we still try EP on the stock onnx if libs
+     * exist — conversion artifacts just improve success rate).
+     */
+    private fun resolveProvider(preference: InferenceProvider, voiceDir: File): String {
+        val npu = QualcommNpuProbe.probe(File(context.applicationInfo.nativeLibraryDir))
+        val libs = QnnNativeLibs.resolve(context)
+        val artifacts = QnnVoiceArtifacts.resolve(voiceDir, npu.socModel, npu.htpArch)
+        val qnnPossible = libs != null && npu.isQualcommSoc
+
+        fun tryQnn(): String? {
+            if (!qnnPossible) {
+                log.w { "QNN requested but unavailable (${npu.summary})" }
+                return null
+            }
+            QnnNativeLibs.preload(context)
+            if (artifacts != null && !artifacts.matchesDeviceSoc) {
+                log.w {
+                    "Voice QNN artifacts target ${artifacts.manifest.socTargets}/htp=${artifacts.manifest.htpArch}; " +
+                        "device is ${npu.socModel}/htp=${npu.htpArch}"
+                }
+            }
+            log.i { "Using provider=qnn (${npu.summary}, artifacts=${artifacts != null})" }
+            return "qnn"
+        }
+
+        return when (preference) {
+            InferenceProvider.CPU -> "cpu"
+            InferenceProvider.NNAPI -> "nnapi"
+            InferenceProvider.QNN -> tryQnn() ?: "cpu"
+            InferenceProvider.AUTO -> tryQnn() ?: "cpu"
+        }
     }
 
     private fun evictIfNeeded(currentVoiceId: String) {
@@ -358,7 +427,7 @@ class SherpaTtsRuntime private constructor(
         lengthScale: Float,
         noiseScale: Float,
         noiseScaleW: Float,
-        useNnapi: Boolean,
+        provider: String,
         numThreads: Int,
         maxNumSentences: Int
     ): OfflineTts {
@@ -368,10 +437,16 @@ class SherpaTtsRuntime private constructor(
             require(dir.isDirectory) { "Voice ${voice.voiceId} not installed at $dir" }
         }
         val languageLog = if (kokoroLanguage.isNotBlank()) ", lang=$kokoroLanguage" else ""
-        log.i { "Loading voice ${voice.voiceId} (family=$family$languageLog, lengthScale=$lengthScale, noiseScale=$noiseScale, noiseScaleW=$noiseScaleW) from $voiceDir" }
-        val config = buildConfig(family, voiceDir, kokoroLanguage, lengthScale, noiseScale, noiseScaleW, useNnapi, numThreads, maxNumSentences)
+        log.i {
+            "Loading voice ${voice.voiceId} (family=$family$languageLog, provider=$provider, " +
+                "lengthScale=$lengthScale, noiseScale=$noiseScale, noiseScaleW=$noiseScaleW) from $voiceDir"
+        }
+        val config = buildConfig(
+            family, voiceDir, kokoroLanguage, lengthScale, noiseScale, noiseScaleW,
+            provider, numThreads, maxNumSentences,
+        )
         val tts = OfflineTts(assetManager = null, config = config)
-        log.i { "OfflineTts ready for ${voice.voiceId} (sampleRate=${tts.sampleRate()})" }
+        log.i { "OfflineTts ready for ${voice.voiceId} (sampleRate=${tts.sampleRate()}, provider=$provider)" }
         return tts
     }
 
@@ -382,20 +457,25 @@ class SherpaTtsRuntime private constructor(
         lengthScale: Float,
         noiseScale: Float,
         noiseScaleW: Float,
-        useNnapi: Boolean,
+        provider: String,
         numThreads: Int,
         maxNumSentences: Int
     ): OfflineTtsConfig = when (family) {
-        ModelFamily.PIPER, ModelFamily.VITS -> buildVitsConfig(dir, lengthScale, noiseScale, noiseScaleW, useNnapi, numThreads, maxNumSentences)
-        ModelFamily.MATCHA -> buildMatchaConfig(dir, lengthScale, useNnapi, numThreads, maxNumSentences)
-        ModelFamily.KOKORO -> buildKokoroConfig(dir, kokoroLanguage, lengthScale, useNnapi, numThreads, maxNumSentences)
-        ModelFamily.KITTEN -> buildKittenConfig(dir, lengthScale, useNnapi, numThreads, maxNumSentences)
-        ModelFamily.ZIPVOICE -> buildZipVoiceConfig(dir, useNnapi, numThreads, maxNumSentences)
-        ModelFamily.POCKET -> buildPocketConfig(dir, useNnapi, numThreads, maxNumSentences)
-        ModelFamily.SUPERTONIC -> buildSupertonicConfig(dir, useNnapi, numThreads, maxNumSentences)
+        ModelFamily.PIPER, ModelFamily.VITS -> buildVitsConfig(dir, lengthScale, noiseScale, noiseScaleW, provider, numThreads, maxNumSentences)
+        ModelFamily.MATCHA -> buildMatchaConfig(dir, lengthScale, provider, numThreads, maxNumSentences)
+        ModelFamily.KOKORO -> buildKokoroConfig(dir, kokoroLanguage, lengthScale, provider, numThreads, maxNumSentences)
+        ModelFamily.KITTEN -> buildKittenConfig(dir, lengthScale, provider, numThreads, maxNumSentences)
+        ModelFamily.ZIPVOICE -> buildZipVoiceConfig(dir, provider, numThreads, maxNumSentences)
+        ModelFamily.POCKET -> buildPocketConfig(dir, provider, numThreads, maxNumSentences)
+        ModelFamily.SUPERTONIC -> buildSupertonicConfig(dir, provider, numThreads, maxNumSentences)
         ModelFamily.CUSTOM -> throw IllegalStateException(
             "Custom voices should have been resolved to an effective family before reaching buildConfig.",
         )
+    }
+
+    private fun qnnArtifacts(dir: File): QnnVoiceArtifacts.Resolved? {
+        val npu = QualcommNpuProbe.probe(File(context.applicationInfo.nativeLibraryDir))
+        return QnnVoiceArtifacts.resolve(dir, npu.socModel, npu.htpArch)
     }
 
     private fun buildVitsConfig(
@@ -403,11 +483,13 @@ class SherpaTtsRuntime private constructor(
         lengthScale: Float,
         noiseScale: Float,
         noiseScaleW: Float,
-        useNnapi: Boolean,
+        provider: String,
         numThreads: Int,
         maxNumSentences: Int
     ): OfflineTtsConfig {
-        val modelPath = resolveModelFile(dir, VITS_MODEL_CANDIDATES)
+        val cpuModel = resolveModelFile(dir, VITS_MODEL_CANDIDATES)
+        val artifacts = if (provider == "qnn") qnnArtifacts(dir) else null
+        val modelPath = QnnVoiceArtifacts.preferModelPath(cpuModel, artifacts)
         val tokensPath = File(dir, TOKENS_FILE).absolutePath
         val dataDir = File(dir, ESPEAK_DIR)
         val dataDirPath = if (dataDir.isDirectory) dataDir.absolutePath else ""
@@ -423,7 +505,7 @@ class SherpaTtsRuntime private constructor(
                     noiseScale = noiseScale, noiseScaleW = noiseScaleW,
                 ),
                 numThreads = numThreads, debug = false,
-                provider = if (useNnapi) "nnapi" else "cpu"
+                provider = provider,
             ),
             ruleFsts = collectRuleFsts(dir), maxNumSentences = maxNumSentences,
         )
@@ -432,7 +514,7 @@ class SherpaTtsRuntime private constructor(
     private fun buildMatchaConfig(
         dir: File,
         lengthScale: Float,
-        useNnapi: Boolean,
+        provider: String,
         numThreads: Int,
         maxNumSentences: Int
     ): OfflineTtsConfig {
@@ -453,7 +535,7 @@ class SherpaTtsRuntime private constructor(
                     dataDir = dataDirPath, dictDir = dictDirPath, lengthScale = lengthScale,
                 ),
                 numThreads = numThreads, debug = false,
-                provider = if (useNnapi) "nnapi" else "cpu"
+                provider = provider,
             ),
             ruleFsts = collectRuleFsts(dir), maxNumSentences = maxNumSentences,
         )
@@ -463,11 +545,13 @@ class SherpaTtsRuntime private constructor(
         dir: File,
         languageHint: String,
         lengthScale: Float,
-        useNnapi: Boolean,
+        provider: String,
         numThreads: Int,
         maxNumSentences: Int
     ): OfflineTtsConfig {
-        val modelPath = resolveModelFile(dir, KOKORO_MODEL_CANDIDATES)
+        val cpuModel = resolveModelFile(dir, KOKORO_MODEL_CANDIDATES)
+        val artifacts = if (provider == "qnn") qnnArtifacts(dir) else null
+        val modelPath = QnnVoiceArtifacts.preferModelPath(cpuModel, artifacts)
         val voices = File(dir, KOKORO_VOICES_FILE)
         check(voices.isFile) { "Kokoro voice at $dir is missing $KOKORO_VOICES_FILE" }
         val tokensPath = File(dir, TOKENS_FILE).absolutePath
@@ -498,7 +582,7 @@ class SherpaTtsRuntime private constructor(
                     lengthScale = lengthScale,
                 ),
                 numThreads = numThreads, debug = false,
-                provider = if (useNnapi) "nnapi" else "cpu"
+                provider = provider,
             ),
             ruleFsts = collectRuleFsts(dir), maxNumSentences = maxNumSentences,
         )
@@ -507,7 +591,7 @@ class SherpaTtsRuntime private constructor(
     private fun buildKittenConfig(
         dir: File,
         lengthScale: Float,
-        useNnapi: Boolean,
+        provider: String,
         numThreads: Int,
         maxNumSentences: Int
     ): OfflineTtsConfig {
@@ -524,7 +608,7 @@ class SherpaTtsRuntime private constructor(
                     dataDir = dataDirPath, lengthScale = lengthScale,
                 ),
                 numThreads = numThreads, debug = false,
-                provider = if (useNnapi) "nnapi" else "cpu"
+                provider = provider,
             ),
             maxNumSentences = maxNumSentences,
         )
@@ -532,7 +616,7 @@ class SherpaTtsRuntime private constructor(
 
     private fun buildZipVoiceConfig(
         dir: File,
-        useNnapi: Boolean,
+        provider: String,
         numThreads: Int,
         maxNumSentences: Int
     ): OfflineTtsConfig {
@@ -551,7 +635,7 @@ class SherpaTtsRuntime private constructor(
                     vocoder = vocoder, dataDir = dataDirPath, lexicon = lexiconPath,
                 ),
                 numThreads = numThreads, debug = false,
-                provider = if (useNnapi) "nnapi" else "cpu"
+                provider = provider,
             ),
             maxNumSentences = maxNumSentences,
         )
@@ -559,7 +643,7 @@ class SherpaTtsRuntime private constructor(
 
     private fun buildPocketConfig(
         dir: File,
-        useNnapi: Boolean,
+        provider: String,
         numThreads: Int,
         maxNumSentences: Int
     ): OfflineTtsConfig {
@@ -580,7 +664,7 @@ class SherpaTtsRuntime private constructor(
                     tokenScoresJson = req("token_scores.json"),
                 ),
                 numThreads = numThreads, debug = false,
-                provider = if (useNnapi) "nnapi" else "cpu"
+                provider = provider,
             ),
             maxNumSentences = maxNumSentences,
         )
@@ -588,7 +672,7 @@ class SherpaTtsRuntime private constructor(
 
     private fun buildSupertonicConfig(
         dir: File,
-        useNnapi: Boolean,
+        provider: String,
         numThreads: Int,
         maxNumSentences: Int
     ): OfflineTtsConfig {
@@ -609,7 +693,7 @@ class SherpaTtsRuntime private constructor(
                     voiceStyle = req("voice.bin"),
                 ),
                 numThreads = numThreads, debug = false,
-                provider = if (useNnapi) "nnapi" else "cpu"
+                provider = provider,
             ),
             maxNumSentences = maxNumSentences,
         )

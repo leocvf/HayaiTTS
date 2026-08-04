@@ -188,6 +188,14 @@
     <string name="settings_help_label">Помощь и FAQ</string>
     <string name="settings_help_subtitle">Настройка, диагностика и советы</string>
     <string name="settings_section_performance">Производительность и оборудование</string>
+    <string name="settings_inference_provider">Ускоритель инференса</string>
+    <string name="settings_inference_provider_subtitle">CPU, NNAPI или Qualcomm Hexagon NPU (QNN). Auto предпочитает QNN, если есть libs и подходящий SoC.</string>
+    <string name="settings_provider_auto">Авто</string>
+    <string name="settings_provider_cpu">CPU</string>
+    <string name="settings_provider_nnapi">NNAPI</string>
+    <string name="settings_provider_qnn">Qualcomm NPU (QNN)</string>
+    <string name="settings_qnn_libs_present">Обнаружены нативные библиотеки QNN</string>
+    <string name="settings_qnn_libs_missing">Нет QNN libs — соберите через tools/qnn или положите в jniLibs</string>
     <string name="settings_nnapi">Аппаратное ускорение (NNAPI)</string>
     <string name="settings_nnapi_subtitle">Использовать Android Neural Networks API для более быстрой инференции, если поддерживается.</string>
     <string name="settings_threads">Потоки синтеза</string>

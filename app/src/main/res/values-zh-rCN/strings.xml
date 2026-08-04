@@ -188,6 +188,14 @@
     <string name="settings_help_label">帮助和常见问题</string>
     <string name="settings_help_subtitle">设置、排错、技巧</string>
     <string name="settings_section_performance">性能与硬件</string>
+    <string name="settings_inference_provider">推理加速器</string>
+    <string name="settings_inference_provider_subtitle">CPU、NNAPI 或 Qualcomm Hexagon NPU (QNN)。在库与 SoC 可用时，Auto 优先使用 QNN。</string>
+    <string name="settings_provider_auto">自动</string>
+    <string name="settings_provider_cpu">CPU</string>
+    <string name="settings_provider_nnapi">NNAPI</string>
+    <string name="settings_provider_qnn">Qualcomm NPU (QNN)</string>
+    <string name="settings_qnn_libs_present">已检测到 QNN 原生库</string>
+    <string name="settings_qnn_libs_missing">缺少 QNN 库 — 用 tools/qnn 构建或放入 jniLibs</string>
     <string name="settings_nnapi">硬件加速 (NNAPI)</string>
     <string name="settings_nnapi_subtitle">在支持的设备上使用 Android Neural Networks API 以加速推理。</string>
     <string name="settings_threads">合成线程数</string>

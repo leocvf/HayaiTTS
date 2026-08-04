@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.ahmedmohamed.hayaitts.domain.model.InferenceProvider
 import dev.ahmedmohamed.hayaitts.domain.model.StorageLocation
 import dev.ahmedmohamed.hayaitts.domain.model.UpdateChannel
 import dev.ahmedmohamed.hayaitts.domain.repo.SettingsRepository
@@ -58,10 +59,24 @@ class SettingsRepositoryImpl(
         store.edit { it[KEY_LAST_UPDATE_CHECK] = value }
     }
 
-    override val useNnapi: Flow<Boolean> = store.data.map { it[KEY_USE_NNAPI] ?: false }
+    override val inferenceProvider: Flow<InferenceProvider> = store.data.map { prefs ->
+        val raw = prefs[KEY_INFERENCE_PROVIDER]
+        if (raw != null) return@map InferenceProvider.fromStorage(raw)
+        // Migrate legacy boolean: NNAPI on → NNAPI, else AUTO (not hard CPU).
+        if (prefs[KEY_USE_NNAPI] == true) InferenceProvider.NNAPI else InferenceProvider.AUTO
+    }
+
+    override suspend fun setInferenceProvider(value: InferenceProvider) {
+        store.edit {
+            it[KEY_INFERENCE_PROVIDER] = value.name
+            it[KEY_USE_NNAPI] = value == InferenceProvider.NNAPI
+        }
+    }
+
+    override val useNnapi: Flow<Boolean> = inferenceProvider.map { it == InferenceProvider.NNAPI }
 
     override suspend fun setUseNnapi(value: Boolean) {
-        store.edit { it[KEY_USE_NNAPI] = value }
+        setInferenceProvider(if (value) InferenceProvider.NNAPI else InferenceProvider.CPU)
     }
 
     override val synthesisThreads: Flow<Int> = store.data.map { it[KEY_SYNTHESIS_THREADS] ?: 2 }
@@ -123,6 +138,7 @@ class SettingsRepositoryImpl(
         val KEY_UPDATE_CHANNEL = stringPreferencesKey("update_channel")
         val KEY_LAST_UPDATE_CHECK = longPreferencesKey("last_update_check_ms")
         val KEY_USE_NNAPI = booleanPreferencesKey("use_nnapi")
+        val KEY_INFERENCE_PROVIDER = stringPreferencesKey("inference_provider")
         val KEY_SYNTHESIS_THREADS = intPreferencesKey("synthesis_threads")
         val KEY_MAX_NUM_SENTENCES = intPreferencesKey("max_num_sentences")
         val KEY_DEFAULT_SPEAKERS = stringPreferencesKey("default_speakers_json")

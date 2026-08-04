@@ -188,6 +188,14 @@
     <string name="settings_help_label">도움말 및 FAQ</string>
     <string name="settings_help_subtitle">설치, 문제 해결, 팁</string>
     <string name="settings_section_performance">성능 및 하드웨어</string>
+    <string name="settings_inference_provider">추론 가속기</string>
+    <string name="settings_inference_provider_subtitle">CPU, NNAPI 또는 Qualcomm Hexagon NPU(QNN). Auto는 라이브러리와 SoC가 허용하면 QNN을 우선합니다.</string>
+    <string name="settings_provider_auto">자동</string>
+    <string name="settings_provider_cpu">CPU</string>
+    <string name="settings_provider_nnapi">NNAPI</string>
+    <string name="settings_provider_qnn">Qualcomm NPU (QNN)</string>
+    <string name="settings_qnn_libs_present">QNN 네이티브 라이브러리 감지됨</string>
+    <string name="settings_qnn_libs_missing">QNN libs 없음 — tools/qnn으로 빌드하거나 jniLibs에 넣으세요</string>
     <string name="settings_nnapi">하드웨어 가속(NNAPI)</string>
     <string name="settings_nnapi_subtitle">지원되는 기기에서 Android Neural Networks API를 사용해 빠르게 추론합니다.</string>
     <string name="settings_threads">합성 스레드</string>
