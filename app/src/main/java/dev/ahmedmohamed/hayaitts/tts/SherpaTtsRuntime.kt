@@ -151,15 +151,18 @@ class SherpaTtsRuntime private constructor(
         val nSpeakers = runCatching { tts.numSpeakers() }.getOrDefault(0)
         val safeSid = if (nSpeakers > 0) sid.coerceIn(0, nSpeakers - 1) else 0
         val audio = try {
+            // sherpa-onnx JNI looks up invoke([F)Ljava/lang/Integer; — a Kotlin
+            // `(FloatArray) -> Int` lambda compiles to invoke([F)I and aborts.
             tts.generateWithCallback(
                 text = text,
                 sid = safeSid,
                 speed = speed,
-            ) { chunk ->
-                val shifted = if (kotlin.math.abs(pitch - 1f) < 0.001f) chunk
-                    else PitchResampler.resample(chunk, pitch)
-                onChunk(shifted)
-            }
+                callback = jniChunkCallback { chunk ->
+                    val shifted = if (kotlin.math.abs(pitch - 1f) < 0.001f) chunk
+                        else PitchResampler.resample(chunk, pitch)
+                    onChunk(shifted)
+                },
+            )
         } catch (t: Throwable) {
             log.e(t) { "tts.generateWithCallback failed for $voiceId sid=$sid" }
             throw SynthesisFailure(
@@ -168,6 +171,24 @@ class SherpaTtsRuntime private constructor(
             )
         }
         return SynthesisOutput(sampleRate = audio.sampleRate, samples = audio.samples)
+    }
+
+    /**
+     * Box the chunk callback for sherpa-onnx JNI.
+     *
+     * Native code does GetMethodID(..., "invoke", "([F)Ljava/lang/Integer;")
+     * and then NewFloatArray. A pending NoSuchMethodError from a primitive
+     * Kotlin lambda makes NewFloatArray abort the process (SIGABRT) — which is
+     * exactly the reader-app crash we hit on SynthThread.
+     */
+    @Suppress("UNCHECKED_CAST", "DEPRECATION")
+    private fun jniChunkCallback(onChunk: (FloatArray) -> Int): (FloatArray) -> Int {
+        val boxed = object : kotlin.jvm.functions.Function1<FloatArray, java.lang.Integer> {
+            override fun invoke(chunk: FloatArray): java.lang.Integer {
+                return java.lang.Integer(onChunk(chunk))
+            }
+        }
+        return boxed as (FloatArray) -> Int
     }
 
     /**
@@ -213,7 +234,11 @@ class SherpaTtsRuntime private constructor(
             if (onChunk == null) {
                 tts.generateWithConfig(text = text, config = cfg)
             } else {
-                tts.generateWithConfigAndCallback(text = text, config = cfg, callback = onChunk)
+                tts.generateWithConfigAndCallback(
+                    text = text,
+                    config = cfg,
+                    callback = jniChunkCallback(onChunk),
+                )
             }
         } catch (t: Throwable) {
             log.e(t) { "tts.generateWithConfig failed for $voiceId (cloning)" }
